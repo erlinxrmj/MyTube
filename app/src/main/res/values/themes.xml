@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dunkles Design wie bei YouTube -->
+    <style name="Theme.MyTube" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorBackground">#0F0F0F</item>
+        <item name="android:colorAccent">#0A6CFF</item>
+        <item name="android:colorPrimary">#0F0F0F</item>
+        <item name="android:colorPrimaryDark">#0F0F0F</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:textColor">#F1F1F1</item>
+        <item name="android:alertDialogTheme">@style/Theme.MyTube.Dialog</item>
+    </style>
+
+    <style name="Theme.MyTube.Splash" parent="Theme.MyTube" />
+
+    <style name="Theme.MyTube.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#0A6CFF</item>
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:textColorPrimary">#F1F1F1</item>
+    </style>
+</resources>

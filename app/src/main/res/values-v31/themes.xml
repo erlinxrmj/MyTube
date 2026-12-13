@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ab Android 12: den System-Startbildschirm schlicht dunkel halten, damit direkt unsere Animation kommt -->
+    <style name="Theme.MyTube.Splash" parent="Theme.MyTube">
+        <item name="android:windowSplashScreenBackground">@color/bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/transparent</item>
+    </style>
+</resources>
