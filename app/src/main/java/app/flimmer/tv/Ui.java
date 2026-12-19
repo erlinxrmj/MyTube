@@ -37,6 +37,25 @@ public final class Ui {
 
     private Ui() {}
 
+    /**
+     * Gleiche Grösse auf jedem Fernseher: Die Oberfläche wird so skaliert, dass der Bildschirm
+     * immer 960 Einheiten breit ist (wie bei YouTube und anderen TV-Apps üblich).
+     */
+    public static Context fixScale(Context base) {
+        try {
+            android.util.DisplayMetrics dm = base.getResources().getDisplayMetrics();
+            int w = Math.max(dm.widthPixels, dm.heightPixels);
+            if (w <= 0) return base;
+            android.content.res.Configuration conf =
+                    new android.content.res.Configuration(base.getResources().getConfiguration());
+            conf.densityDpi = Math.max(120, Math.round(w * 160f / 960f));
+            conf.fontScale = 1f;
+            return base.createConfigurationContext(conf);
+        } catch (Exception e) {
+            return base;
+        }
+    }
+
     public static int dp(Context c, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
                 c.getResources().getDisplayMetrics()));

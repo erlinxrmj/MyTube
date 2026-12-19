@@ -45,7 +45,7 @@ public class VideoGrid extends FrameLayout {
         }
     }
 
-    public static final int COLUMNS = 4;
+    public static final int COLUMNS = 3;
 
     private static final int T_HEADER = 0, T_SECTION = 1, T_VIDEO = 2, T_CHANNEL = 3;
 
@@ -75,7 +75,7 @@ public class VideoGrid extends FrameLayout {
         list.setAdapter(adapter);
         list.setClipToPadding(false);
         list.setClipChildren(false);
-        int side = Ui.dp(c, 28);
+        int side = Ui.dp(c, 24);
         list.setPadding(side, Ui.dp(c, 12), side, Ui.dp(c, 60));
         list.setItemAnimator(null);
         list.setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
@@ -324,7 +324,7 @@ public class VideoGrid extends FrameLayout {
             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumbBox.addView(thumb, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-            duration = Ui.text(c, 12, Color.WHITE, Ui.medium(c));
+            duration = Ui.text(c, 14, Color.WHITE, Ui.medium(c));
             duration.setBackground(Ui.round(0xCC000000, Ui.dp(c, 4)));
             duration.setPadding(Ui.dp(c, 4), Ui.dp(c, 2), Ui.dp(c, 4), Ui.dp(c, 2));
             LayoutParams dlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
@@ -358,25 +358,25 @@ public class VideoGrid extends FrameLayout {
             oval.setColor(Ui.SURFACE);
             avatarBox.setBackground(oval);
             Ui.clipCircle(avatarBox);
-            initial = Ui.text(c, 15, Color.WHITE, Ui.medium(c));
+            initial = Ui.text(c, 18, Color.WHITE, Ui.medium(c));
             initial.setGravity(Gravity.CENTER);
             avatarBox.addView(initial, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
             avatar = new ImageView(c);
             avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
             avatarBox.addView(avatar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(c, 36), Ui.dp(c, 36));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44));
             alp.rightMargin = Ui.dp(c, 12);
             info.addView(avatarBox, alp);
 
             LinearLayout texts = new LinearLayout(c);
             texts.setOrientation(LinearLayout.VERTICAL);
-            title = Ui.lines(Ui.text(c, 15, Ui.TEXT, Ui.medium(c)), 2);
+            title = Ui.lines(Ui.text(c, 19, Ui.TEXT, Ui.medium(c)), 2);
             title.setLineSpacing(Ui.dp(c, 3), 1f);
             texts.addView(title);
-            channel = Ui.lines(Ui.text(c, 13, Ui.TEXT2, Ui.regular(c)), 1);
+            channel = Ui.lines(Ui.text(c, 15, Ui.TEXT2, Ui.regular(c)), 1);
             channel.setPadding(0, Ui.dp(c, 6), 0, 0);
             texts.addView(channel);
-            stats = Ui.lines(Ui.text(c, 13, Ui.TEXT2, Ui.regular(c)), 1);
+            stats = Ui.lines(Ui.text(c, 15, Ui.TEXT2, Ui.regular(c)), 1);
             stats.setPadding(0, Ui.dp(c, 3), 0, 0);
             texts.addView(stats);
             info.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
