@@ -209,8 +209,15 @@ public class PlayerActivity extends Activity {
         playerView.setShowShuffleButton(false);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
         playerView.setKeepContentOnPlayerReset(false);
-        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility ->
-                controllerShown = visibility == View.VISIBLE);
+        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            controllerShown = visibility == View.VISIBLE;
+            if (!controllerShown && relatedPanel != null && relatedPanel.getVisibility() == View.VISIBLE) {
+                relatedPanel.setVisibility(View.GONE);
+                countdown = -1;
+                handler.removeCallbacks(countdownTick);
+                playerView.setControllerShowTimeoutMs(4500);
+            }
+        });
 
         // YouTube-artige Steuerung (layout/yt_controls.xml): Kanal, Titel, Leiste, Knöpfe
         titleView = playerView.findViewById(R.id.yt_title);
@@ -282,22 +289,18 @@ public class PlayerActivity extends Activity {
         errorBox.setVisibility(View.GONE);
 
         // Unten: Als Nächstes / ähnliche Videos
-        relatedPanel = new LinearLayout(this);
-        relatedPanel.setOrientation(LinearLayout.VERTICAL);
-        relatedPanel.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xF2000000, 0xCC000000, 0x00000000}));
-        relatedPanel.setPadding(0, Ui.dp(this, 70), 0, Ui.dp(this, 26));
+        // Empfehlungen als Reihe unter Titel, Zeitleiste und Knöpfen (wie bei YouTube)
+        relatedPanel = playerView.findViewById(R.id.yt_related_box);
         upNextTitle = Ui.text(this, 18, Color.WHITE, Ui.bold(this));
-        upNextTitle.setPadding(Ui.dp(this, 40), 0, Ui.dp(this, 40), Ui.dp(this, 12));
+        upNextTitle.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 10));
         relatedPanel.addView(upNextTitle);
         relatedList = new RecyclerView(this);
         relatedList.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         relatedList.setAdapter(relatedAdapter);
         relatedList.setClipToPadding(false);
-        relatedList.setPadding(Ui.dp(this, 32), Ui.dp(this, 8), Ui.dp(this, 32), Ui.dp(this, 8));
+        relatedList.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         relatedList.setItemAnimator(null);
         relatedPanel.addView(relatedList, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(relatedPanel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         relatedPanel.setVisibility(View.GONE);
 
         setContentView(root);
@@ -324,6 +327,7 @@ public class PlayerActivity extends Activity {
         related = new ArrayList<>();
         relatedAdapter.notifyDataSetChanged();
         relatedPanel.setVisibility(View.GONE);
+        playerView.setControllerShowTimeoutMs(4500);
         errorBox.setVisibility(View.GONE);
         loading.setVisibility(View.VISIBLE);
         player.stop();
@@ -587,10 +591,10 @@ public class PlayerActivity extends Activity {
 
     private void showRelated(boolean withCountdown) {
         if (related.isEmpty()) return;
-        playerView.hideController();
+        // Steuerung bleibt sichtbar (Titel, Zeitleiste, Knöpfe), die Empfehlungen kommen darunter
+        playerView.setControllerShowTimeoutMs(0);
+        playerView.showController();
         relatedPanel.setVisibility(View.VISIBLE);
-        relatedPanel.setAlpha(0f);
-        relatedPanel.animate().alpha(1f).setDuration(200).start();
         if (withCountdown) {
             countdown = 8;
             handler.removeCallbacks(countdownTick);
@@ -609,7 +613,11 @@ public class PlayerActivity extends Activity {
         countdown = -1;
         handler.removeCallbacks(countdownTick);
         relatedPanel.setVisibility(View.GONE);
-        playerView.requestFocus();
+        playerView.setControllerShowTimeoutMs(4500);
+        playerView.showController();
+        View pp = playerView.findViewById(androidx.media3.ui.R.id.exo_play_pause);
+        if (pp != null) pp.requestFocus();
+        else playerView.requestFocus();
     }
 
     private void cancelCountdown() {
