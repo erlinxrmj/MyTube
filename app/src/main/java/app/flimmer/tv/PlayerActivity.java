@@ -696,6 +696,16 @@ public class PlayerActivity extends Activity {
                 if (down) playerView.hideController();
                 return true;
             }
+            // Pfeil nach unten zeigt sofort die Empfehlungen – ausser man steht auf der Zeitleiste,
+            // dann geht es erst zu den Knöpfen darunter.
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN && !related.isEmpty()) {
+                View f = getCurrentFocus();
+                boolean onTimeBar = f != null && f.getId() == androidx.media3.ui.R.id.exo_progress;
+                if (!onTimeBar) {
+                    if (down && e.getRepeatCount() == 0) showRelated(false);
+                    return true;
+                }
+            }
             if (down) playerView.showController(); // Zeit bis zum Ausblenden zurücksetzen
         }
         return super.dispatchKeyEvent(e);
