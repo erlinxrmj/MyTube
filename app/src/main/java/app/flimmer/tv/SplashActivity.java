@@ -26,6 +26,11 @@ public class SplashActivity extends Activity {
     private boolean started;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Ui.fixScale(base));
+    }
+
+    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Repo.preloadHome();

@@ -38,6 +38,11 @@ public class ChannelActivity extends Activity {
     private boolean destroyed;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Ui.fixScale(base));
+    }
+
+    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         url = getIntent().getStringExtra("url");

@@ -43,6 +43,11 @@ public class MainActivity extends Activity {
     private int railClosed, railOpenW;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Ui.fixScale(base));
+    }
+
+    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         railClosed = Ui.dp(this, 80);
