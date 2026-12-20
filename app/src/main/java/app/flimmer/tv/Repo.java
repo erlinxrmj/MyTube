@@ -637,8 +637,12 @@ public final class Repo {
         // Lieblings-Kategorien aus dem Verlauf (jüngere und öfter gesehene zählen mehr)
         Map<String, Double> catWeight = new HashMap<>();
         Map<String, List<String>> catSeeds = new HashMap<>();
+        Map<String, Map<String, Integer>> channelCats = new HashMap<>();
+        Map<String, String> channelNames = new HashMap<>();
         long now = System.currentTimeMillis();
         for (Vid h : history) {
+            String ch = h.uploaderUrl == null ? null : Db.norm(h.uploaderUrl);
+            if (ch != null && h.uploader != null && !channelNames.containsKey(ch)) channelNames.put(ch, h.uploader);
             String cat = categoryName(h.category);
             if (cat == null) continue;
             double age = h.watchedAt > 0 ? (now - h.watchedAt) / 86_400_000.0 : 30;
@@ -646,37 +650,40 @@ public final class Repo {
             List<String> seeds = catSeeds.get(cat);
             if (seeds == null) catSeeds.put(cat, seeds = new ArrayList<>());
             if (seeds.size() < 6) seeds.add(h.url);
+            if (ch != null) {
+                Map<String, Integer> m = channelCats.get(ch);
+                if (m == null) channelCats.put(ch, m = new HashMap<>());
+                m.put(cat, (m.containsKey(cat) ? m.get(cat) : 0) + 1);
+            }
         }
         List<String> cats = new ArrayList<>(catWeight.keySet());
-        Collections.sort(cats, (a, b) -> Double.compare(catWeight.get(b), catWeight.get(a)));
-        for (int i = 0; i < Math.min(4, cats.size()); i++) {
-            final String cat = cats.get(i);
-            final List<String> seeds = catSeeds.get(cat);
-            jobs.add(INNER.submit(() -> feedShelf("cat_" + cat, cat, profile, shown, seeds)));
-        }
+        Collections.sort(cats, (x, y) -> Double.compare(catWeight.get(y), catWeight.get(x)));
+        if (cats.size() > 4) cats = new ArrayList<>(cats.subList(0, 4));
 
-        // Meistgeschaute Kanäle
-        Map<String, String> channelNames = new HashMap<>();
-        for (Vid h : history) {
-            if (h.uploaderUrl != null && h.uploader != null) channelNames.put(Db.norm(h.uploaderUrl), h.uploader);
-        }
+        // Kanäle, die du am meisten schaust (auch ohne Abo) – ihre neuesten Videos laden
         List<String> topChannels = new ArrayList<>(channelNames.keySet());
-        Collections.sort(topChannels, (a, b) -> Double.compare(
-                profile.channel.containsKey(b) ? profile.channel.get(b) : 0,
-                profile.channel.containsKey(a) ? profile.channel.get(a) : 0));
-        for (int i = 0; i < Math.min(2, topChannels.size()); i++) {
-            final String url = topChannels.get(i);
-            if (profile.hidden.contains(url)) continue;
-            final String name = channelNames.get(url);
-            jobs.add(INNER.submit(() -> {
+        topChannels.removeAll(profile.hidden);
+        Collections.sort(topChannels, (x, y) -> Double.compare(
+                profile.channel.containsKey(y) ? profile.channel.get(y) : 0,
+                profile.channel.containsKey(x) ? profile.channel.get(x) : 0));
+        if (topChannels.size() > 12) topChannels = new ArrayList<>(topChannels.subList(0, 12));
+        Map<String, Future<List<Vid>>> latest = new java.util.LinkedHashMap<>();
+        for (final String url : topChannels) {
+            latest.put(url, INNER.submit(() -> {
                 try {
-                    List<Vid> l = new ArrayList<>();
-                    for (Vid v : latestOf(url)) if (!profile.watched.contains(v.id) && !v.isShort) l.add(v);
-                    return l.isEmpty() ? null : new Shelf("ch_" + url, "Mehr von " + name, prep(l), null);
+                    List<Vid> l = latestOf(url);
+                    return l.size() > 15 ? new ArrayList<Vid>(l.subList(0, 15)) : l;
                 } catch (Exception e) {
-                    return null;
+                    return Collections.<Vid>emptyList();
                 }
             }));
+        }
+
+        // Pro Kategorie: „ähnliche Videos“-Reihe (endlos)
+        Map<String, Future<Shelf>> catJobs = new HashMap<>();
+        for (final String cat : cats) {
+            final List<String> seeds = catSeeds.get(cat);
+            catJobs.put(cat, INNER.submit(() -> feedShelf("cat_" + cat, cat, profile, shown, seeds)));
         }
 
         // Angesagtes nach Rubriken
@@ -687,8 +694,9 @@ public final class Repo {
                 {KIOSK_PODCASTS, "Podcasts"},
                 {KIOSK_MOVIES, "Filme & Trailer"},
         };
+        List<Future<Shelf>> kioskJobs = new ArrayList<>();
         for (String[] k : kiosks) {
-            jobs.add(INNER.submit(() -> {
+            kioskJobs.add(INNER.submit(() -> {
                 try {
                     final Paged p = kiosk(k[0]);
                     List<Vid> l = new ArrayList<>();
@@ -732,11 +740,75 @@ public final class Repo {
             }
         }
 
-        // 4.–7. die parallel geladenen Reihen
+        // Neueste Videos aller Kanäle, die du schaust (gesammelt, neueste zuerst)
+        Map<String, List<Vid>> latestByChannel = new HashMap<>();
+        for (Map.Entry<String, Future<List<Vid>>> e : latest.entrySet()) {
+            try {
+                latestByChannel.put(e.getKey(), e.getValue().get(40, TimeUnit.SECONDS));
+            } catch (Exception ignored) {
+            }
+        }
+        List<Vid> freshWatched = freshFrom(latestByChannel, latestByChannel.keySet(), profile, 40);
+        if (freshWatched.size() >= 4) {
+            out.add(new Shelf("fresh", "Neu von YouTubern, die du schaust", prep(freshWatched), null));
+        }
+
+        // „Weil du … angesehen hast“
         for (Future<Shelf> f : jobs) {
             try {
-                Shelf s = f.get(45, TimeUnit.SECONDS);
-                if (s != null && !s.items.isEmpty()) out.add(s);
+                Shelf sh = f.get(45, TimeUnit.SECONDS);
+                if (sh != null && !sh.items.isEmpty()) out.add(sh);
+            } catch (Exception ignored) {
+            }
+        }
+        jobs.clear();
+
+        // Kategorien: jeweils „Musik“ (ähnliche Videos) und „Neu in Musik“ (neueste Videos deiner Kanäle dieser Art)
+        for (String cat : cats) {
+            try {
+                Shelf sh = catJobs.get(cat).get(45, TimeUnit.SECONDS);
+                if (sh != null && !sh.items.isEmpty()) out.add(sh);
+            } catch (Exception ignored) {
+            }
+            List<String> chs = new ArrayList<>();
+            for (String ch : latestByChannel.keySet()) {
+                Map<String, Integer> m = channelCats.get(ch);
+                if (m == null) continue;
+                String best = null;
+                int bestN = 0;
+                for (Map.Entry<String, Integer> e : m.entrySet()) {
+                    if (e.getValue() > bestN) {
+                        best = e.getKey();
+                        bestN = e.getValue();
+                    }
+                }
+                if (cat.equals(best)) chs.add(ch);
+            }
+            List<Vid> fresh = freshFrom(latestByChannel, chs, profile, 30);
+            if (fresh.size() >= 4) {
+                String t = "Musik".equals(cat) ? "Neue Musikvideos für dich" : "Neu in " + cat;
+                out.add(new Shelf("new_" + cat, t, prep(fresh), null));
+            }
+        }
+
+        // „Mehr von …“ für deine drei meistgeschauten Kanäle
+        int shown3 = 0;
+        for (String ch : topChannels) {
+            if (shown3 >= 3) break;
+            List<Vid> l = latestByChannel.get(ch);
+            if (l == null || l.isEmpty()) continue;
+            List<Vid> items = new ArrayList<>();
+            for (Vid v : l) if (!profile.watched.contains(v.id) && !v.isShort) items.add(v);
+            if (items.size() < 3) continue;
+            out.add(new Shelf("ch_" + ch, "Mehr von " + channelNames.get(ch), prep(items), null));
+            shown3++;
+        }
+
+        // Angesagtes
+        for (Future<Shelf> f : kioskJobs) {
+            try {
+                Shelf sh = f.get(45, TimeUnit.SECONDS);
+                if (sh != null && !sh.items.isEmpty()) out.add(sh);
             } catch (Exception ignored) {
             }
         }
@@ -746,6 +818,31 @@ public final class Repo {
             shelvesCacheAt = System.currentTimeMillis();
         }
         return out;
+    }
+
+    /** Neueste, noch nicht gesehene Videos der angegebenen Kanäle, neueste zuerst, max. 4 pro Kanal. */
+    private static List<Vid> freshFrom(Map<String, List<Vid>> byChannel, java.util.Collection<String> channels,
+                                       Profile profile, int max) {
+        List<Vid> all = new ArrayList<>();
+        Map<Vid, Integer> rank = new HashMap<>();
+        for (String ch : channels) {
+            List<Vid> l = byChannel.get(ch);
+            if (l == null) continue;
+            int n = 0;
+            for (int i = 0; i < l.size() && n < 4; i++) {
+                Vid v = l.get(i);
+                if (v.id == null || v.isShort || profile.watched.contains(v.id) || profile.hidden.contains(v.id)) continue;
+                rank.put(v, i);
+                all.add(v);
+                n++;
+            }
+        }
+        Collections.sort(all, (x, y) -> {
+            if (x.publishedMs > 0 && y.publishedMs > 0) return Long.compare(y.publishedMs, x.publishedMs);
+            return Integer.compare(rank.get(x), rank.get(y));
+        });
+        List<Vid> out = dedupe(all);
+        return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
     }
 
     /** Eine Reihe aus „Ähnliche Videos“ zu bestimmten Ausgangsvideos, die sich endlos fortsetzt. */
