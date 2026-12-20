@@ -444,7 +444,8 @@ public class PlayerActivity extends Activity {
                 return "Dieses Video ist in deinem Land nicht verfügbar.";
             if (t instanceof org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException)
                 return "Der Videodienst blockiert gerade Anfragen von deinem Internetanschluss.\n"
-                        + "Das geht meist nach einer Weile von selbst vorbei – bitte später nochmal versuchen.";
+                        + "Das geht meist nach einigen Stunden von selbst vorbei.\n"
+                        + "Schneller hilft oft: Router 5 Minuten ausschalten (neue IP-Adresse).";
             if (t instanceof ReCaptchaException)
                 return "Der Server möchte kurz eine Pause. Bitte in ein paar Minuten nochmal versuchen.";
             if (t instanceof ContentNotAvailableException)
