@@ -37,6 +37,7 @@ public final class Bg {
                 MAIN.post(() -> done.ok(r));
             } catch (Exception e) {
                 android.util.Log.w("MyTube", "Hintergrundaufgabe fehlgeschlagen", e);
+                Repo.noteError(e);
                 MAIN.post(() -> done.fail(e));
             }
         });

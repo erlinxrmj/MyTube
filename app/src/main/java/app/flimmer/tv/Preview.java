@@ -81,6 +81,7 @@ public final class Preview {
         if (tk != token || t != current) return;
         final Vid v = t.vid();
         if (v == null || v.live || v.id == null || v.url == null) return;
+        if (Repo.blocked()) return; // während einer YouTube-Sperre keine Vorschauen
         Bg.run(() -> {
             StreamInfo si = cached(v.id);
             if (si == null) {

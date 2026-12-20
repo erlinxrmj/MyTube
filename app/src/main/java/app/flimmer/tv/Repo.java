@@ -617,9 +617,15 @@ public final class Repo {
                 return shelvesCache;
             }
         }
+        if (blocked()) {
+            // YouTube sperrt gerade: keine neuen Anfragen, die letzte Startseite zeigen (auch wenn sie älter ist)
+            List<Shelf> saved = loadSavedShelves(true);
+            if (saved != null && !saved.isEmpty()) return saved;
+            throw new BlockedException();
+        }
         if (!force) {
             // Gespeicherte Startseite der letzten 3 Stunden verwenden – spart viele Anfragen
-            List<Shelf> saved = loadSavedShelves();
+            List<Shelf> saved = loadSavedShelves(false);
             if (saved != null && !saved.isEmpty()) {
                 synchronized (Repo.class) {
                     shelvesCache = saved;
@@ -831,6 +837,42 @@ public final class Repo {
         return out;
     }
 
+    // ---------------- Schutzpause bei YouTube-Sperre ----------------
+
+    /** Bis wann keine Hintergrund-Anfragen gemacht werden (YouTube hat „Bist du ein Bot?“ verlangt). */
+    private static volatile long blockedUntil;
+    private static final long BLOCK_PAUSE_MS = 30 * 60_000L;
+
+    public static class BlockedException extends Exception {
+        public BlockedException() {
+            super("YouTube sperrt gerade Anfragen von diesem Internetanschluss. "
+                    + "MyTube macht eine Pause und versucht es in 30 Minuten wieder.");
+        }
+    }
+
+    public static boolean blocked() {
+        return System.currentTimeMillis() < blockedUntil;
+    }
+
+    /** Prüft einen Fehler; bei einer Bot-Sperre beginnt die Schutzpause. */
+    public static void noteError(Throwable e) {
+        Throwable t = e;
+        while (t != null) {
+            if (t instanceof org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+                    || t instanceof org.schabi.newpipe.extractor.exceptions.ReCaptchaException) {
+                blockedUntil = System.currentTimeMillis() + BLOCK_PAUSE_MS;
+                android.util.Log.w("MyTube", "YouTube-Sperre erkannt – Schutzpause 30 Minuten");
+                return;
+            }
+            t = t.getCause();
+        }
+    }
+
+    /** Nach einer erfolgreichen Wiedergabe ist die Sperre offenbar vorbei. */
+    public static void clearBlock() {
+        blockedUntil = 0;
+    }
+
     // ---------------- Startseite auf dem Gerät speichern ----------------
 
     /** So lange gilt die Startseite (danach wird sie neu berechnet). */
@@ -875,7 +917,7 @@ public final class Repo {
         }
     }
 
-    private static List<Shelf> loadSavedShelves() {
+    private static List<Shelf> loadSavedShelves(boolean ignoreAge) {
         try {
             java.io.File f = shelvesFile();
             if (!f.exists()) return null;
@@ -890,7 +932,7 @@ public final class Repo {
             }
             org.json.JSONObject root = new org.json.JSONObject(new String(data, java.nio.charset.StandardCharsets.UTF_8));
             long at = root.optLong("at");
-            if (System.currentTimeMillis() - at > CACHE_MS) return null;
+            if (!ignoreAge && System.currentTimeMillis() - at > CACHE_MS) return null;
             Db db = App.db();
             Set<String> watched = db.watchedIds();
             Set<String> hidden = db.hiddenKeys();
@@ -1099,7 +1141,14 @@ public final class Repo {
             List<Vid> cached = relatedCache.get(id);
             if (cached != null) return cached;
         }
-        StreamInfo info = StreamInfo.getInfo(yt(), url);
+        if (blocked()) throw new BlockedException();
+        StreamInfo info;
+        try {
+            info = StreamInfo.getInfo(yt(), url);
+        } catch (Exception e) {
+            noteError(e);
+            throw e;
+        }
         try {
             App.db().setCategory(id, info.getCategory()); // Kategorie im Verlauf nachtragen
         } catch (Exception ignored) {
