@@ -141,6 +141,7 @@ public class PlayerActivity extends Activity {
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) {
+                    Repo.clearBlock();
                     loading.setVisibility(View.GONE);
                     retries = 0;
                 } else if (state == Player.STATE_BUFFERING) {
