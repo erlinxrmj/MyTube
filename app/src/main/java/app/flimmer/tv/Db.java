@@ -22,7 +22,7 @@ public class Db extends SQLiteOpenHelper {
     }
 
     public Db(Context c) {
-        super(c, "flimmer.db", null, 2);
+        super(c, "flimmer.db", null, 3);
     }
 
     @Override
@@ -36,11 +36,26 @@ public class Db extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE searches (query TEXT PRIMARY KEY, at INTEGER)");
         db.execSQL("CREATE TABLE subs (url TEXT PRIMARY KEY, name TEXT, avatar TEXT, added_at INTEGER)");
         createV2(db);
+        createV3(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createV2(db);
+        if (oldV < 3) createV3(db);
+    }
+
+    private static void createV3(SQLiteDatabase db) {
+        // Kategorie angesehener Videos (Musik, Unterhaltung …) für die Reihen auf der Startseite
+        db.execSQL("ALTER TABLE history ADD COLUMN category TEXT");
+    }
+
+    /** Kategorie eines Videos im Verlauf nachtragen. */
+    public void setCategory(String id, String category) {
+        if (id == null || category == null || category.isEmpty()) return;
+        ContentValues cv = new ContentValues();
+        cv.put("category", category);
+        getWritableDatabase().update("history", cv, "id=? AND category IS NULL", new String[]{id});
     }
 
     private static void createV2(SQLiteDatabase db) {
@@ -110,6 +125,7 @@ public class Db extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = videoValues(v);
         cv.put("watched_at", System.currentTimeMillis());
+        if (v.category != null && !v.category.isEmpty()) cv.put("category", v.category);
         int updated = db.update("history", cv, "id=?", new String[]{v.id});
         if (updated == 0) {
             cv.put("position", 0);
@@ -136,13 +152,14 @@ public class Db extends SQLiteOpenHelper {
     public List<Vid> history(int limit) {
         List<Vid> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,url,title,uploader,uploader_url,thumb,duration,views,date_text,position,watched_at,watch_count"
+                "SELECT id,url,title,uploader,uploader_url,thumb,duration,views,date_text,position,watched_at,watch_count,category"
                         + " FROM history ORDER BY watched_at DESC LIMIT " + limit, null)) {
             while (c.moveToNext()) {
                 Vid v = readVideo(c);
                 v.positionMs = c.getLong(9);
                 v.watchedAt = c.getLong(10);
                 v.watchCount = c.getInt(11);
+                v.category = c.getString(12);
                 out.add(v);
             }
         }

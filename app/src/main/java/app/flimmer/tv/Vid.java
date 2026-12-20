@@ -30,6 +30,8 @@ public class Vid {
     public long watchedAt;
     /** Wie oft angesehen (nur aus dem Verlauf). */
     public int watchCount;
+    /** YouTube-Kategorie (z. B. "Music"), nur aus Video-Details bzw. Verlauf. */
+    public String category;
     public String thumb;
     public long durationSec = -1;
     public long views = -1;
@@ -63,6 +65,10 @@ public class Vid {
             v.uploaderUrl = s.getUploaderUrl();
             try {
                 v.uploaderAvatar = Img.best(s.getUploaderAvatars(), 88);
+        try {
+            v.category = s.getCategory();
+        } catch (Exception ignored) {
+        }
             } catch (Exception ignored) {
             }
             v.thumb = Img.best(s.getThumbnails(), 360);

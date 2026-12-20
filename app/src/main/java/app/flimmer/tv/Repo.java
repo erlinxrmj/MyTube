@@ -186,13 +186,14 @@ public final class Repo {
     public static synchronized void invalidateFeed() {
         feedCache = null;
         homeCache = null;
+        shelvesCache = null;
     }
 
     /** Im Hintergrund vorladen (z. B. während der Start-Animation). */
     public static void preloadHome() {
         Bg.pool().submit(() -> {
             try {
-                home(false);
+                shelves(false);
             } catch (Exception ignored) {
             }
         });
@@ -262,14 +263,20 @@ public final class Repo {
         public List<Object> items = new ArrayList<>();
 
         final Profile profile;
-        final Set<String> shown = new HashSet<>();
+        final Set<String> shown;
         final Map<String, Integer> perChannel = new HashMap<>();
         final java.util.ArrayDeque<String> seedQueue = new java.util.ArrayDeque<>();
         final Set<String> usedSeeds = new HashSet<>();
         Paged trending;
 
         Home(Profile p) {
+            this(p, new HashSet<>());
+        }
+
+        /** Mehrere Reihen teilen sich „shown“, damit ein Video nicht doppelt erscheint. */
+        Home(Profile p, Set<String> sharedShown) {
             profile = p;
+            shown = java.util.Collections.synchronizedSet(sharedShown);
         }
 
         boolean accept(Vid v, int channelCap) {
@@ -402,6 +409,7 @@ public final class Repo {
 
     public static synchronized void invalidateHome() {
         homeCache = null;
+        shelvesCache = null;
     }
 
     public static Home home(boolean force) throws Exception {
@@ -548,6 +556,221 @@ public final class Repo {
         }
     }
 
+    // ---------------- Startseite in Reihen (wie YouTube auf dem Fernseher) ----------------
+
+    /** Eine Reihe auf der Startseite: Überschrift + Videos, die sich nach rechts endlos nachladen. */
+    public static class Shelf {
+        public final String key;
+        public final String title;
+        public final List<Vid> items;
+        /** Lädt weitere Videos für diese Reihe (null = keine weiteren). */
+        public java.util.concurrent.Callable<List<Vid>> more;
+
+        Shelf(String key, String title, List<Vid> items, java.util.concurrent.Callable<List<Vid>> more) {
+            this.key = key;
+            this.title = title;
+            this.items = new ArrayList<>(items);
+            this.more = more;
+        }
+    }
+
+    private static List<Shelf> shelvesCache;
+    private static long shelvesCacheAt;
+
+    /** Deutsche Namen der YouTube-Kategorien. */
+    public static String categoryName(String c) {
+        if (c == null) return null;
+        switch (c.trim()) {
+            case "Music": case "Musik": return "Musik";
+            case "Entertainment": case "Unterhaltung": return "Unterhaltung";
+            case "Gaming": return "Gaming";
+            case "Comedy": return "Comedy";
+            case "People & Blogs": case "Menschen & Blogs": return "Vlogs & Menschen";
+            case "News & Politics": case "Nachrichten & Politik": return "Nachrichten & Politik";
+            case "Sports": case "Sport": return "Sport";
+            case "Education": case "Bildung": return "Bildung";
+            case "Science & Technology": case "Wissenschaft & Technik": return "Wissenschaft & Technik";
+            case "Film & Animation": return "Filme & Animation";
+            case "Howto & Style": case "Praktische Tipps & Styling": return "Tipps & Style";
+            case "Autos & Vehicles": case "Autos & Fahrzeuge": return "Autos & Fahrzeuge";
+            case "Pets & Animals": case "Tiere": return "Tiere";
+            case "Travel & Events": case "Reisen & Events": return "Reisen & Events";
+            case "Nonprofits & Activism": case "Soziales Engagement": return "Gesellschaft";
+            default: return c;
+        }
+    }
+
+    private static String shortTitle(String t) {
+        if (t == null) return "";
+        t = t.trim();
+        return t.length() > 42 ? t.substring(0, 40).trim() + "…" : t;
+    }
+
+    /**
+     * Baut die Reihen der Startseite:
+     * Empfohlen · Weiterschauen · Neu von deinen Abos · „Weil du … angesehen hast“ ·
+     * deine Lieblings-Kategorien (Musik, Unterhaltung …) · deine meistgeschauten Kanäle · Angesagtes.
+     */
+    public static List<Shelf> shelves(boolean force) throws Exception {
+        synchronized (Repo.class) {
+            if (!force && shelvesCache != null && System.currentTimeMillis() - shelvesCacheAt < 20 * 60_000) {
+                return shelvesCache;
+            }
+        }
+        final Home home = home(force);
+        final Profile profile = home.profile;
+        final Set<String> shown = home.shown;
+        Db db = App.db();
+        List<Vid> history = db.history(250);
+        boolean personal = !history.isEmpty() || !profile.subs.isEmpty();
+
+        // Aufgaben parallel starten; die Reihenfolge der Reihen bleibt fest
+        List<Future<Shelf>> jobs = new ArrayList<>();
+
+        // „Weil du … angesehen hast“: zum zuletzt angesehenen Video
+        if (!history.isEmpty()) {
+            final Vid last = history.get(0);
+            jobs.add(INNER.submit(() -> feedShelf("because", "Weil du „" + shortTitle(last.title) + "“ angesehen hast",
+                    profile, shown, Collections.singletonList(last.url))));
+        }
+
+        // Lieblings-Kategorien aus dem Verlauf (jüngere und öfter gesehene zählen mehr)
+        Map<String, Double> catWeight = new HashMap<>();
+        Map<String, List<String>> catSeeds = new HashMap<>();
+        long now = System.currentTimeMillis();
+        for (Vid h : history) {
+            String cat = categoryName(h.category);
+            if (cat == null) continue;
+            double age = h.watchedAt > 0 ? (now - h.watchedAt) / 86_400_000.0 : 30;
+            Profile.add(catWeight, cat, Math.exp(-age / 21.0) * Math.max(1, h.watchCount));
+            List<String> seeds = catSeeds.get(cat);
+            if (seeds == null) catSeeds.put(cat, seeds = new ArrayList<>());
+            if (seeds.size() < 6) seeds.add(h.url);
+        }
+        List<String> cats = new ArrayList<>(catWeight.keySet());
+        Collections.sort(cats, (a, b) -> Double.compare(catWeight.get(b), catWeight.get(a)));
+        for (int i = 0; i < Math.min(4, cats.size()); i++) {
+            final String cat = cats.get(i);
+            final List<String> seeds = catSeeds.get(cat);
+            jobs.add(INNER.submit(() -> feedShelf("cat_" + cat, cat, profile, shown, seeds)));
+        }
+
+        // Meistgeschaute Kanäle
+        Map<String, String> channelNames = new HashMap<>();
+        for (Vid h : history) {
+            if (h.uploaderUrl != null && h.uploader != null) channelNames.put(Db.norm(h.uploaderUrl), h.uploader);
+        }
+        List<String> topChannels = new ArrayList<>(channelNames.keySet());
+        Collections.sort(topChannels, (a, b) -> Double.compare(
+                profile.channel.containsKey(b) ? profile.channel.get(b) : 0,
+                profile.channel.containsKey(a) ? profile.channel.get(a) : 0));
+        for (int i = 0; i < Math.min(2, topChannels.size()); i++) {
+            final String url = topChannels.get(i);
+            if (profile.hidden.contains(url)) continue;
+            final String name = channelNames.get(url);
+            jobs.add(INNER.submit(() -> {
+                try {
+                    List<Vid> l = new ArrayList<>();
+                    for (Vid v : latestOf(url)) if (!profile.watched.contains(v.id) && !v.isShort) l.add(v);
+                    return l.isEmpty() ? null : new Shelf("ch_" + url, "Mehr von " + name, prep(l), null);
+                } catch (Exception e) {
+                    return null;
+                }
+            }));
+        }
+
+        // Angesagtes nach Rubriken
+        String[][] kiosks = {
+                {KIOSK_MUSIC, "Angesagt in Musik"},
+                {KIOSK_GAMING, "Angesagt in Gaming"},
+                {KIOSK_LIVE, "Live"},
+                {KIOSK_PODCASTS, "Podcasts"},
+                {KIOSK_MOVIES, "Filme & Trailer"},
+        };
+        for (String[] k : kiosks) {
+            jobs.add(INNER.submit(() -> {
+                try {
+                    final Paged p = kiosk(k[0]);
+                    List<Vid> l = new ArrayList<>();
+                    for (Vid v : p.items) if (!profile.watched.contains(v.id) && !profile.hidden.contains(v.id)) l.add(v);
+                    if (l.isEmpty()) return null;
+                    return new Shelf("k_" + k[0], k[1], l, () -> p.more(false));
+                } catch (Exception e) {
+                    return null;
+                }
+            }));
+        }
+
+        List<Shelf> out = new ArrayList<>();
+
+        // 1. Empfohlen für dich (der persönliche Mix, endlos)
+        List<Vid> recs = new ArrayList<>();
+        for (Object o : home.items) if (o instanceof Vid) recs.add((Vid) o);
+        if (!recs.isEmpty()) {
+            out.add(new Shelf("recs", personal ? "Empfohlen für dich" : "Angesagt", recs, home::more));
+        }
+
+        // 2. Weiterschauen
+        List<Vid> cont = new ArrayList<>();
+        for (Vid h : history) {
+            if (cont.size() >= 20) break;
+            if (h.durationSec > 0 && h.positionMs > 30_000 && h.positionMs < h.durationSec * 1000 * 0.92) cont.add(h);
+        }
+        if (!cont.isEmpty()) out.add(new Shelf("continue", "Weiterschauen", prep(cont), null));
+
+        // 3. Neu von deinen Abos
+        if (!profile.subs.isEmpty()) {
+            try {
+                List<Vid> feed = subsFeed(false);
+                List<Vid> fresh = new ArrayList<>();
+                for (Vid v : feed) {
+                    if (fresh.size() >= 40) break;
+                    if (!v.isShort && !profile.hidden.contains(v.id)) fresh.add(v);
+                }
+                if (!fresh.isEmpty()) out.add(new Shelf("subs", "Neu von deinen Abos", fresh, null));
+            } catch (Exception ignored) {
+            }
+        }
+
+        // 4.–7. die parallel geladenen Reihen
+        for (Future<Shelf> f : jobs) {
+            try {
+                Shelf s = f.get(45, TimeUnit.SECONDS);
+                if (s != null && !s.items.isEmpty()) out.add(s);
+            } catch (Exception ignored) {
+            }
+        }
+
+        synchronized (Repo.class) {
+            shelvesCache = out;
+            shelvesCacheAt = System.currentTimeMillis();
+        }
+        return out;
+    }
+
+    /** Eine Reihe aus „Ähnliche Videos“ zu bestimmten Ausgangsvideos, die sich endlos fortsetzt. */
+    private static Shelf feedShelf(String key, String title, Profile profile, Set<String> shown, List<String> seeds) {
+        try {
+            Home h = new Home(profile, shown);
+            for (String s : seeds) h.seedQueue.add(s);
+            List<Vid> first = h.more();
+            if (first.size() < 8) first.addAll(h.more());
+            return first.isEmpty() ? null : new Shelf(key, title, first, h::more);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Frische „Weiterschauen“-Liste (z. B. nach dem Zurückkehren aus dem Player). */
+    public static List<Vid> continueWatching() {
+        List<Vid> cont = new ArrayList<>();
+        for (Vid h : App.db().history(80)) {
+            if (cont.size() >= 20) break;
+            if (h.durationSec > 0 && h.positionMs > 30_000 && h.positionMs < h.durationSec * 1000 * 0.92) cont.add(h);
+        }
+        return prep(cont);
+    }
+
     // ---------------- Kanalbilder ----------------
 
     private static Map<String, String> avatarMap;
@@ -611,6 +834,10 @@ public final class Repo {
             if (cached != null) return cached;
         }
         StreamInfo info = StreamInfo.getInfo(yt(), url);
+        try {
+            App.db().setCategory(id, info.getCategory()); // Kategorie im Verlauf nachtragen
+        } catch (Exception ignored) {
+        }
         List<Vid> l = prep(Vid.fromAll(info.getRelatedItems(), false));
         if (id != null) relatedCache.put(id, l);
         return l;
