@@ -233,13 +233,23 @@ public class VideoGrid extends FrameLayout {
             }
             if (type == T_SECTION) return new SectionHolder(c);
             if (type == T_CHANNEL) return new ChannelHolder(c);
-            return new VideoHolder(c);
+            return new Tile(c, -1, new Tile.Actions() {
+                @Override
+                public void open(Vid v) {
+                    if (listener != null) listener.onVideo(v);
+                }
+
+                @Override
+                public void menu(Vid v) {
+                    if (listener != null) listener.onVideoMenu(v);
+                }
+            });
         }
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int position) {
             Object o = items.get(position);
-            if (h instanceof VideoHolder) ((VideoHolder) h).bind((Vid) o);
+            if (h instanceof Tile) ((Tile) h).bind((Vid) o, showUploader);
             else if (h instanceof ChannelHolder) ((ChannelHolder) h).bind((Vid) o);
             else if (h instanceof SectionHolder) ((SectionHolder) h).bind((Section) o);
             else {
@@ -291,156 +301,6 @@ public class VideoGrid extends FrameLayout {
         protected void onMeasure(int w, int h) {
             int width = MeasureSpec.getSize(w);
             super.onMeasure(w, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY));
-        }
-    }
-
-    private class VideoHolder extends RecyclerView.ViewHolder {
-        final Thumb thumbBox;
-        final ImageView thumb, avatar;
-        final TextView duration, title, channel, stats, initial;
-        final FrameLayout avatarBox;
-        final View progressTrack, progressFill;
-        final View ring;
-        Vid vid;
-
-        VideoHolder(Context c) {
-            super(new LinearLayout(c));
-            LinearLayout card = (LinearLayout) itemView;
-            card.setOrientation(LinearLayout.VERTICAL);
-            int m = Ui.dp(c, 8);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(m, m, m, Ui.dp(c, 18));
-            card.setLayoutParams(lp);
-            card.setFocusable(true);
-            card.setClickable(true);
-            card.setPadding(Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 4), Ui.dp(c, 4));
-
-            float radius = Ui.dp(c, 12);
-            thumbBox = new Thumb(c);
-            thumbBox.setBackground(Ui.round(Ui.SURFACE, radius));
-            Ui.clipRound(thumbBox, radius);
-            thumb = new ImageView(c);
-            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            thumbBox.addView(thumb, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            duration = Ui.text(c, 14, Color.WHITE, Ui.medium(c));
-            duration.setBackground(Ui.round(0xCC000000, Ui.dp(c, 4)));
-            duration.setPadding(Ui.dp(c, 4), Ui.dp(c, 2), Ui.dp(c, 4), Ui.dp(c, 2));
-            LayoutParams dlp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM | Gravity.END);
-            dlp.setMargins(0, 0, Ui.dp(c, 8), Ui.dp(c, 8));
-            thumbBox.addView(duration, dlp);
-
-            progressTrack = new View(c);
-            progressTrack.setBackgroundColor(0x99717171);
-            thumbBox.addView(progressTrack, new LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(c, 4), Gravity.BOTTOM));
-            progressFill = new View(c);
-            progressFill.setBackgroundColor(Ui.ACCENT);
-            thumbBox.addView(progressFill, new LayoutParams(0, Ui.dp(c, 4), Gravity.BOTTOM | Gravity.START));
-
-            ring = new View(c);
-            ring.setBackground(Ui.ring(Color.WHITE, Ui.dp(c, 4), radius));
-            ring.setVisibility(GONE);
-            thumbBox.addView(ring, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-            card.addView(thumbBox, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-            // Zeile unter dem Bild: Kanalbild links, Texte rechts – wie bei YouTube
-            LinearLayout info = new LinearLayout(c);
-            info.setOrientation(LinearLayout.HORIZONTAL);
-            info.setPadding(0, Ui.dp(c, 12), 0, 0);
-
-            avatarBox = new FrameLayout(c);
-            GradientDrawable oval = new GradientDrawable();
-            oval.setShape(GradientDrawable.OVAL);
-            oval.setColor(Ui.SURFACE);
-            avatarBox.setBackground(oval);
-            Ui.clipCircle(avatarBox);
-            initial = Ui.text(c, 18, Color.WHITE, Ui.medium(c));
-            initial.setGravity(Gravity.CENTER);
-            avatarBox.addView(initial, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            avatar = new ImageView(c);
-            avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            avatarBox.addView(avatar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44));
-            alp.rightMargin = Ui.dp(c, 12);
-            info.addView(avatarBox, alp);
-
-            LinearLayout texts = new LinearLayout(c);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            title = Ui.lines(Ui.text(c, 19, Ui.TEXT, Ui.medium(c)), 2);
-            title.setLineSpacing(Ui.dp(c, 3), 1f);
-            texts.addView(title);
-            channel = Ui.lines(Ui.text(c, 15, Ui.TEXT2, Ui.regular(c)), 1);
-            channel.setPadding(0, Ui.dp(c, 6), 0, 0);
-            texts.addView(channel);
-            stats = Ui.lines(Ui.text(c, 15, Ui.TEXT2, Ui.regular(c)), 1);
-            stats.setPadding(0, Ui.dp(c, 3), 0, 0);
-            texts.addView(stats);
-            info.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            card.addView(info);
-
-            card.setOnFocusChangeListener((v, has) -> {
-                ring.setVisibility(has ? VISIBLE : GONE);
-                card.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(150).start();
-                card.setElevation(has ? Ui.dp(c, 8) : 0);
-                title.setTextColor(has ? Color.WHITE : Ui.TEXT);
-            });
-            card.setOnClickListener(v -> {
-                if (listener != null && vid != null) listener.onVideo(vid);
-            });
-            card.setOnLongClickListener(v -> {
-                if (listener != null && vid != null) listener.onVideoMenu(vid);
-                return true;
-            });
-        }
-
-        void bind(Vid v) {
-            vid = v;
-            Context c = itemView.getContext();
-            title.setText(v.title);
-            if (showUploader) {
-                avatarBox.setVisibility(VISIBLE);
-                channel.setVisibility(VISIBLE);
-                channel.setText(v.uploader == null ? "" : v.uploader);
-                String name = v.uploader == null ? "?" : v.uploader.trim();
-                initial.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase());
-                ((GradientDrawable) avatarBox.getBackground()).setColor(Ui.avatarColor(v.uploader));
-                if (v.uploaderAvatar != null) {
-                    Glide.with(avatar).load(v.uploaderAvatar).circleCrop().into(avatar);
-                } else {
-                    Glide.with(avatar).clear(avatar);
-                    avatar.setImageDrawable(null);
-                }
-            } else {
-                avatarBox.setVisibility(GONE);
-                channel.setVisibility(GONE);
-            }
-            stats.setText(Fmt.stats(v));
-            if (v.live) {
-                duration.setText("● LIVE");
-                duration.setBackground(Ui.round(Ui.LIVE, Ui.dp(c, 4)));
-                duration.setVisibility(VISIBLE);
-            } else {
-                String d = v.isShort && v.durationSec <= 0 ? "SHORTS" : Fmt.duration(v.durationSec);
-                duration.setText(d);
-                duration.setBackground(Ui.round(0xCC000000, Ui.dp(c, 4)));
-                duration.setVisibility(d == null ? GONE : VISIBLE);
-            }
-            boolean showProgress = v.positionMs > 5000 && v.durationSec > 0;
-            progressTrack.setVisibility(showProgress ? VISIBLE : GONE);
-            progressFill.setVisibility(showProgress ? VISIBLE : GONE);
-            if (showProgress) {
-                float frac = Math.min(1f, v.positionMs / (v.durationSec * 1000f));
-                thumbBox.post(() -> {
-                    ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
-                    lp.width = Math.max(Ui.dp(c, 4), (int) (thumbBox.getWidth() * frac));
-                    progressFill.setLayoutParams(lp);
-                });
-            }
-            Glide.with(thumb).load(v.thumb).placeholder(new ColorDrawable(Ui.SURFACE)).centerCrop().into(thumb);
         }
     }
 
