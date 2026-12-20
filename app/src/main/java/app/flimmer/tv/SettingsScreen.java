@@ -79,6 +79,10 @@ public class SettingsScreen extends Screen {
             for (int i = 0; i < CODECS.length; i++) if (CODECS[i][0].equals(Prefs.codec())) idx = i;
             Prefs.codec(CODECS[(idx + 1) % CODECS.length][0]);
         });
+        row("Videovorschau beim Verweilen auf einer Kachel", () -> onOff(Prefs.previews()), () -> {
+            Prefs.previews(!Prefs.previews());
+            if (!Prefs.previews()) Preview.stop();
+        });
         row("Nächstes Video automatisch abspielen", () -> onOff(Prefs.autoplay()),
                 () -> Prefs.autoplay(!Prefs.autoplay()));
         row("Shorts ausblenden", () -> onOff(Prefs.hideShorts()), () -> {
@@ -114,8 +118,9 @@ public class SettingsScreen extends Screen {
             App.applyRegion();
             Repo.invalidateFeed();
         });
-        row("Startseite neu berechnen", () -> "Empfehlungen sofort aktualisieren", () -> {
+        row("Startseite neu berechnen", () -> "Wird sonst alle 3 Stunden aktualisiert", () -> {
             Repo.invalidateFeed();
+            Repo.clearSavedHome();
             toast("Wird beim nächsten Öffnen der Startseite neu geladen");
         });
 
@@ -142,7 +147,7 @@ public class SettingsScreen extends Screen {
                 }));
 
         section("Über");
-        note("MyTube 3.0 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
+        note("MyTube 3.1 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
                 + "Videos über NewPipe Extractor, übersprungene Abschnitte über die SponsorBlock-Community.");
     }
 

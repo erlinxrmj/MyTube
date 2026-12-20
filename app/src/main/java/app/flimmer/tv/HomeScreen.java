@@ -39,7 +39,7 @@ public class HomeScreen extends Screen {
 
     @Override
     public void onResumeScreen() {
-        if (System.currentTimeMillis() - lastLoad > 30 * 60_000) {
+        if (System.currentTimeMillis() - lastLoad > Repo.CACHE_MS) {
             // Wie bei YouTube: nach längerer Pause frische Empfehlungen
             load(true);
         } else if (shelves.hasShelves()) {

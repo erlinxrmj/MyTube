@@ -10,8 +10,8 @@ android {
         applicationId "app.mytube.tv"
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName "3.0"
+        versionCode 6
+        versionName "3.1"
     }
 
     buildTypes {
@@ -25,8 +25,8 @@ android {
     compileOptions {
         // Nötig für die Video-Bibliothek (java.time / java.nio auf Android)
         coreLibraryDesugaringEnabled true
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     packaging {
@@ -45,7 +45,7 @@ android {
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.4'
 
-    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.26.5'
+    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'
 
     implementation 'androidx.annotation:annotation:1.8.2'
     implementation 'androidx.annotation:annotation-experimental:1.4.1'

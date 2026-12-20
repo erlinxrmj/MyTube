@@ -53,6 +53,9 @@ public final class Prefs {
     public static boolean hideShorts() { return sp.getBoolean("hide_shorts", false); }
     public static void hideShorts(boolean v) { sp.edit().putBoolean("hide_shorts", v).apply(); }
 
+    public static boolean previews() { return sp.getBoolean("previews", true); }
+    public static void previews(boolean v) { sp.edit().putBoolean("previews", v).apply(); }
+
     public static boolean autoplay() { return sp.getBoolean("autoplay", true); }
     public static void autoplay(boolean v) { sp.edit().putBoolean("autoplay", v).apply(); }
 
