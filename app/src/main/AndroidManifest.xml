@@ -63,6 +63,13 @@
         </activity>
 
         <activity
+            android:name=".EmbedPlayerActivity"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".ChannelActivity"
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
