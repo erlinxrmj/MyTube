@@ -119,6 +119,7 @@ public class Tile extends RecyclerView.ViewHolder {
         card.addView(info);
 
         card.setOnFocusChangeListener((v, has) -> {
+            Preview.focus(this, has);
             ring.setVisibility(has ? View.VISIBLE : View.GONE);
             card.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(150).start();
             card.setElevation(has ? Ui.dp(c, 8) : 0);
@@ -137,7 +138,18 @@ public class Tile extends RecyclerView.ViewHolder {
         return vid;
     }
 
+    /** Vorschau-Video über das Vorschaubild legen (unter Dauer und Fokus-Rahmen). */
+    void attachPreview(View v) {
+        thumbBox.addView(v, 1, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    void detachPreview(View v) {
+        thumbBox.removeView(v);
+    }
+
     public void bind(Vid v, boolean showUploader) {
+        if (Preview.isOn(this)) Preview.stop();
         this.showUploader = showUploader;
         vid = v;
         Context c = itemView.getContext();

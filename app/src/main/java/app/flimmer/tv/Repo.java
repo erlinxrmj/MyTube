@@ -34,7 +34,7 @@ public final class Repo {
 
     /** Eigener Pool für parallele Teilaufgaben, damit sich nichts gegenseitig blockiert. */
     private static final java.util.concurrent.ExecutorService INNER =
-            java.util.concurrent.Executors.newFixedThreadPool(8);
+            java.util.concurrent.Executors.newFixedThreadPool(4); // wenige gleichzeitige Anfragen, sonst blockiert YouTube
 
     private Repo() {}
 
@@ -414,7 +414,7 @@ public final class Repo {
 
     public static Home home(boolean force) throws Exception {
         synchronized (Repo.class) {
-            if (!force && homeCache != null && System.currentTimeMillis() - homeCacheAt < 20 * 60_000) {
+            if (!force && homeCache != null && System.currentTimeMillis() - homeCacheAt < CACHE_MS) {
                 return homeCache;
             }
         }
@@ -466,13 +466,13 @@ public final class Repo {
         // 2. Ähnliche Videos zu dem, was du zuletzt geschaut hast (wichtigstes Signal)
         List<String> seeds = new ArrayList<>();
         for (Vid h : history) {
-            if (seeds.size() >= 8) break;
+            if (seeds.size() >= 4) break;
             if (h.url != null && !seeds.contains(h.url)) seeds.add(h.url);
         }
         List<Vid> pool = new ArrayList<>(feed.size() > 15 ? feed.subList(0, 15) : feed);
         Collections.shuffle(pool, profile.rnd);
         for (Vid v : pool) {
-            if (seeds.size() >= 11) break;
+            if (seeds.size() >= 6) break;
             if (!seeds.contains(v.url)) seeds.add(v.url);
         }
         List<Future<List<Vid>>> jobs = new ArrayList<>();
@@ -613,8 +613,19 @@ public final class Repo {
      */
     public static List<Shelf> shelves(boolean force) throws Exception {
         synchronized (Repo.class) {
-            if (!force && shelvesCache != null && System.currentTimeMillis() - shelvesCacheAt < 20 * 60_000) {
+            if (!force && shelvesCache != null && System.currentTimeMillis() - shelvesCacheAt < CACHE_MS) {
                 return shelvesCache;
+            }
+        }
+        if (!force) {
+            // Gespeicherte Startseite der letzten 3 Stunden verwenden – spart viele Anfragen
+            List<Shelf> saved = loadSavedShelves();
+            if (saved != null && !saved.isEmpty()) {
+                synchronized (Repo.class) {
+                    shelvesCache = saved;
+                    shelvesCacheAt = savedAt;
+                }
+                return saved;
             }
         }
         final Home home = home(force);
@@ -658,7 +669,7 @@ public final class Repo {
         }
         List<String> cats = new ArrayList<>(catWeight.keySet());
         Collections.sort(cats, (x, y) -> Double.compare(catWeight.get(y), catWeight.get(x)));
-        if (cats.size() > 4) cats = new ArrayList<>(cats.subList(0, 4));
+        if (cats.size() > 3) cats = new ArrayList<>(cats.subList(0, 3));
 
         // Kanäle, die du am meisten schaust (auch ohne Abo) – ihre neuesten Videos laden
         List<String> topChannels = new ArrayList<>(channelNames.keySet());
@@ -666,7 +677,7 @@ public final class Repo {
         Collections.sort(topChannels, (x, y) -> Double.compare(
                 profile.channel.containsKey(y) ? profile.channel.get(y) : 0,
                 profile.channel.containsKey(x) ? profile.channel.get(x) : 0));
-        if (topChannels.size() > 12) topChannels = new ArrayList<>(topChannels.subList(0, 12));
+        if (topChannels.size() > 6) topChannels = new ArrayList<>(topChannels.subList(0, 6));
         Map<String, Future<List<Vid>>> latest = new java.util.LinkedHashMap<>();
         for (final String url : topChannels) {
             latest.put(url, INNER.submit(() -> {
@@ -692,7 +703,6 @@ public final class Repo {
                 {KIOSK_GAMING, "Angesagt in Gaming"},
                 {KIOSK_LIVE, "Live"},
                 {KIOSK_PODCASTS, "Podcasts"},
-                {KIOSK_MOVIES, "Filme & Trailer"},
         };
         List<Future<Shelf>> kioskJobs = new ArrayList<>();
         for (String[] k : kiosks) {
@@ -817,7 +827,166 @@ public final class Repo {
             shelvesCache = out;
             shelvesCacheAt = System.currentTimeMillis();
         }
+        saveShelves(out);
         return out;
+    }
+
+    // ---------------- Startseite auf dem Gerät speichern ----------------
+
+    /** So lange gilt die Startseite (danach wird sie neu berechnet). */
+    static final long CACHE_MS = 3 * 60 * 60_000L;
+    private static long savedAt;
+
+    private static java.io.File shelvesFile() {
+        return new java.io.File(App.get().getFilesDir(), "startseite.json");
+    }
+
+    /** Gespeicherte Startseite verwerfen (Einstellungen → „Startseite neu berechnen“). */
+    public static void clearSavedHome() {
+        invalidateHome();
+        //noinspection ResultOfMethodCallIgnored
+        shelvesFile().delete();
+    }
+
+    private static void saveShelves(List<Shelf> list) {
+        try {
+            org.json.JSONObject root = new org.json.JSONObject();
+            root.put("at", System.currentTimeMillis());
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (Shelf sh : list) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("key", sh.key);
+                o.put("title", sh.title);
+                o.put("more", sh.more != null);
+                org.json.JSONArray items = new org.json.JSONArray();
+                for (Vid v : sh.items) items.put(toJson(v));
+                o.put("items", items);
+                arr.put(o);
+            }
+            root.put("shelves", arr);
+            java.io.File tmp = new java.io.File(shelvesFile().getPath() + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                out.write(root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            //noinspection ResultOfMethodCallIgnored
+            tmp.renameTo(shelvesFile());
+        } catch (Exception e) {
+            android.util.Log.w("MyTube", "Startseite nicht gespeichert", e);
+        }
+    }
+
+    private static List<Shelf> loadSavedShelves() {
+        try {
+            java.io.File f = shelvesFile();
+            if (!f.exists()) return null;
+            byte[] data = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int off = 0;
+                while (off < data.length) {
+                    int n = in.read(data, off, data.length - off);
+                    if (n < 0) break;
+                    off += n;
+                }
+            }
+            org.json.JSONObject root = new org.json.JSONObject(new String(data, java.nio.charset.StandardCharsets.UTF_8));
+            long at = root.optLong("at");
+            if (System.currentTimeMillis() - at > CACHE_MS) return null;
+            Db db = App.db();
+            Set<String> watched = db.watchedIds();
+            Set<String> hidden = db.hiddenKeys();
+            Set<String> shared = Collections.synchronizedSet(new HashSet<>());
+            List<Shelf> out = new ArrayList<>();
+            org.json.JSONArray arr = root.getJSONArray("shelves");
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.getJSONObject(i);
+                String key = o.getString("key");
+                List<Vid> items = new ArrayList<>();
+                org.json.JSONArray ja = o.getJSONArray("items");
+                for (int k = 0; k < ja.length(); k++) {
+                    Vid v = fromJson(ja.getJSONObject(k));
+                    if (v.id == null || hidden.contains(v.id)) continue;
+                    if (v.uploaderUrl != null && hidden.contains(Db.norm(v.uploaderUrl))) continue;
+                    // Gesehenes rausfiltern (ausser in „Weiterschauen“)
+                    if (!"continue".equals(key) && watched.contains(v.id)) continue;
+                    items.add(v);
+                    shared.add(v.id);
+                }
+                if ("continue".equals(key)) items = continueWatching();
+                if (items.isEmpty()) continue;
+                out.add(new Shelf(key, o.getString("title"), items,
+                        o.optBoolean("more") ? lazyMore(key, items, shared) : null));
+            }
+            savedAt = at;
+            return out;
+        } catch (Exception e) {
+            android.util.Log.w("MyTube", "Gespeicherte Startseite unlesbar", e);
+            return null;
+        }
+    }
+
+    /** Weiterladen für eine gespeicherte Reihe – erst wenn wirklich weitergescrollt wird. */
+    private static java.util.concurrent.Callable<List<Vid>> lazyMore(String key, List<Vid> items, Set<String> shared) {
+        if (key.startsWith("k_")) {
+            final String kioskId = key.substring(2);
+            final Paged[] holder = new Paged[1];
+            return () -> {
+                if (holder[0] == null) {
+                    holder[0] = kiosk(kioskId);
+                    List<Vid> fresh = new ArrayList<>();
+                    for (Vid v : holder[0].items) if (shared.add(v.id)) fresh.add(v);
+                    if (!fresh.isEmpty()) return fresh;
+                }
+                return holder[0].more(false);
+            };
+        }
+        final Home[] holder = new Home[1];
+        final List<String> seeds = new ArrayList<>();
+        for (int i = Math.max(0, items.size() - 6); i < items.size(); i++) seeds.add(items.get(i).url);
+        return () -> {
+            if (holder[0] == null) {
+                Db db = App.db();
+                Home h = new Home(new Profile(db.history(250), db.subUrls(), db.hiddenKeys()), shared);
+                for (String u : seeds) h.seedQueue.add(u);
+                holder[0] = h;
+            }
+            return holder[0].more();
+        };
+    }
+
+    private static org.json.JSONObject toJson(Vid v) throws org.json.JSONException {
+        org.json.JSONObject o = new org.json.JSONObject();
+        o.put("url", v.url);
+        o.put("id", v.id);
+        o.put("title", v.title);
+        o.put("uploader", v.uploader);
+        o.put("uploaderUrl", v.uploaderUrl);
+        o.put("avatar", v.uploaderAvatar);
+        o.put("thumb", v.thumb);
+        o.put("dur", v.durationSec);
+        o.put("views", v.views);
+        o.put("date", v.dateText);
+        o.put("pub", v.publishedMs);
+        o.put("live", v.live);
+        o.put("pos", v.positionMs);
+        return o;
+    }
+
+    private static Vid fromJson(org.json.JSONObject o) {
+        Vid v = new Vid();
+        v.url = o.optString("url", null);
+        v.id = o.optString("id", null);
+        v.title = o.optString("title", "");
+        v.uploader = o.optString("uploader", null);
+        v.uploaderUrl = o.optString("uploaderUrl", null);
+        v.uploaderAvatar = o.optString("avatar", null);
+        v.thumb = o.optString("thumb", null);
+        v.durationSec = o.optLong("dur", -1);
+        v.views = o.optLong("views", -1);
+        v.dateText = o.optString("date", null);
+        v.publishedMs = o.optLong("pub", 0);
+        v.live = o.optBoolean("live", false);
+        v.positionMs = o.optLong("pos", 0);
+        return v;
     }
 
     /** Neueste, noch nicht gesehene Videos der angegebenen Kanäle, neueste zuerst, max. 4 pro Kanal. */
