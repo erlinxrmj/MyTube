@@ -285,6 +285,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        Preview.stop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        Preview.release();
+        super.onDestroy();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (current >= 0 && screens[current] != null) screens[current].onResumeScreen();

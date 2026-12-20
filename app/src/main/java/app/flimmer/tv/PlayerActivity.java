@@ -337,7 +337,11 @@ public class PlayerActivity extends Activity {
         long resumeAt = id != null ? App.db().position(id) : 0;
         final int token = ++loadToken;
 
-        Bg.run(() -> StreamInfo.getInfo(Repo.yt(), newUrl), new Bg.Done<StreamInfo>() {
+        Bg.run(() -> {
+            // Schon für die Vorschau geladen? Dann nicht nochmal abfragen.
+            StreamInfo cached = Preview.cached(id);
+            return cached != null ? cached : StreamInfo.getInfo(Repo.yt(), newUrl);
+        }, new Bg.Done<StreamInfo>() {
             @Override
             public void ok(StreamInfo result) {
                 if (destroyed || token != loadToken) return;

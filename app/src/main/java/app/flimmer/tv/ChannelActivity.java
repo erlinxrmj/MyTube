@@ -199,6 +199,12 @@ public class ChannelActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        Preview.stop();
+    }
+
+    @Override
     protected void onDestroy() {
         destroyed = true;
         super.onDestroy();
