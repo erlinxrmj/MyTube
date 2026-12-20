@@ -160,6 +160,12 @@ public class PlayerActivity extends Activity {
                     retries++;
                     long pos = player.getCurrentPosition();
                     reload(pos);
+                } else if (url != null) {
+                    // Direkte Links gesperrt → über den eingebetteten Player weiterschauen
+                    long pos = player.getCurrentPosition();
+                    String id = Vid.idFromUrl(url);
+                    if (id != null && pos > 5000) App.db().savePosition(id, pos);
+                    fallback();
                 } else {
                     showError("Das Video konnte nicht abgespielt werden.\n" + error.getErrorCodeName());
                 }
@@ -337,6 +343,10 @@ public class PlayerActivity extends Activity {
         String id = Vid.idFromUrl(newUrl);
         long resumeAt = id != null ? App.db().position(id) : 0;
         final int token = ++loadToken;
+        if (Repo.blocked() && Preview.cached(id) == null) {
+            fallback();
+            return;
+        }
 
         Bg.run(() -> {
             // Schon für die Vorschau geladen? Dann nicht nochmal abfragen.
@@ -352,7 +362,8 @@ public class PlayerActivity extends Activity {
             @Override
             public void fail(Exception e) {
                 if (destroyed || token != loadToken) return;
-                showError(explain(e));
+                if (canFallback(e)) fallback();
+                else showError(explain(e));
             }
         });
         Bg.run(() -> SponsorBlock.fetch(id), new Bg.Done<List<SponsorBlock.Segment>>() {
@@ -414,7 +425,8 @@ public class PlayerActivity extends Activity {
             @Override
             public void fail(Exception e) {
                 if (destroyed || token != loadToken) return;
-                showError(explain(e));
+                if (canFallback(e)) fallback();
+                else showError(explain(e));
             }
         });
     }
@@ -435,9 +447,33 @@ public class PlayerActivity extends Activity {
             @Override
             public void fail(Exception e) {
                 if (destroyed || token != loadToken) return;
-                showError(explain(e));
+                if (canFallback(e)) fallback();
+                else showError(explain(e));
             }
         });
+    }
+
+    /** Lohnt sich die Ersatz-Wiedergabe? (nicht bei fehlendem Internet, Alters- oder Ländersperre) */
+    private static boolean canFallback(Exception e) {
+        Throwable t = e;
+        while (t != null) {
+            if (t instanceof AgeRestrictedContentException || t instanceof GeographicRestrictionException
+                    || t instanceof java.net.UnknownHostException) return false;
+            t = t.getCause();
+        }
+        return true;
+    }
+
+    /** Ersatz-Wiedergabe über den eingebetteten Player – funktioniert auch bei der Bot-Sperre. */
+    private void fallback() {
+        if (destroyed || url == null) return;
+        String u = url;
+        vid = null;
+        url = null; // savePosition in onPause nicht mit 0 überschreiben
+        player.stop();
+        EmbedPlayerActivity.open(this, u);
+        finish();
+        overridePendingTransition(0, 0);
     }
 
     private String explain(Exception e) {
