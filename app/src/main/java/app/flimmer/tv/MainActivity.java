@@ -260,6 +260,21 @@ public class MainActivity extends Activity {
             interacted = true;
             View f = getCurrentFocus();
             int code = e.getKeyCode();
+            // In der Leiste: ↑/↓ wechselt nur zwischen den Menüpunkten (nie in den Inhalt daneben)
+            if ((code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_UP)
+                    && f != null && isInside(rail, f)) {
+                int idx = -1;
+                for (int i = 0; i < navItems.size(); i++) {
+                    if (isInside(navItems.get(i), f)) idx = i;
+                }
+                if (idx < 0) idx = current;
+                int next = idx + (code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+                if (next >= 0 && next < navItems.size()) navItems.get(next).requestFocus();
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && f != null && isInside(rail, f)) {
+                return true; // links von der Leiste gibt es nichts
+            }
             if (code == KeyEvent.KEYCODE_DPAD_LEFT && f != null && isInside(content, f)) {
                 View next = f.focusSearch(View.FOCUS_LEFT);
                 if (next == null || isInside(rail, next)) {
