@@ -637,6 +637,7 @@ public class PlayerActivity extends Activity {
         playerView.setControllerShowTimeoutMs(0);
         playerView.showController();
         relatedPanel.setVisibility(View.VISIBLE);
+        compactControls(true);
         if (withCountdown) {
             countdown = 8;
             handler.removeCallbacks(countdownTick);
@@ -651,10 +652,24 @@ public class PlayerActivity extends Activity {
         });
     }
 
+    /** Mit Empfehlungen: oberen Abstand verkleinern, damit die Kacheln samt Titel ganz aufs Bild passen. */
+    private void compactControls(boolean compact) {
+        View bottom = playerView.findViewById(R.id.yt_bottom);
+        if (bottom == null) return;
+        bottom.setPadding(bottom.getPaddingLeft(), Ui.dp(this, compact ? 20 : 140),
+                bottom.getPaddingRight(), Ui.dp(this, compact ? 14 : 30));
+        if (compact) bottom.setBackgroundColor(0xD9000000);
+        else bottom.setBackgroundResource(R.drawable.scrim_bottom);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) relatedPanel.getLayoutParams();
+        lp.topMargin = Ui.dp(this, 10);
+        relatedPanel.setLayoutParams(lp);
+    }
+
     private void hideRelated() {
         countdown = -1;
         handler.removeCallbacks(countdownTick);
         relatedPanel.setVisibility(View.GONE);
+        compactControls(false);
         playerView.setControllerShowTimeoutMs(4500);
         playerView.showController();
         View pp = playerView.findViewById(androidx.media3.ui.R.id.exo_play_pause);
@@ -830,7 +845,7 @@ public class PlayerActivity extends Activity {
             Context c = parent.getContext();
             LinearLayout card = new LinearLayout(c);
             card.setOrientation(LinearLayout.VERTICAL);
-            int w = Ui.dp(c, 250);
+            int w = Ui.dp(c, 224);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(w, -2);
             lp.setMargins(Ui.dp(c, 8), Ui.dp(c, 6), Ui.dp(c, 8), Ui.dp(c, 6));
             card.setLayoutParams(lp);
@@ -858,6 +873,7 @@ public class PlayerActivity extends Activity {
             card.addView(box, new LinearLayout.LayoutParams(-1, (w - Ui.dp(c, 12)) * 9 / 16));
 
             TextView t = Ui.lines(Ui.text(c, 14, Color.WHITE, Ui.semibold(c)), 2);
+            t.setMinLines(2);
             t.setPadding(Ui.dp(c, 2), Ui.dp(c, 8), Ui.dp(c, 2), 0);
             card.addView(t);
             TextView m = Ui.lines(Ui.text(c, 12, Ui.TEXT2, Ui.regular(c)), 1);
