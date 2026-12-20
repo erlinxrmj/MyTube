@@ -65,10 +65,6 @@ public class Vid {
             v.uploaderUrl = s.getUploaderUrl();
             try {
                 v.uploaderAvatar = Img.best(s.getUploaderAvatars(), 88);
-        try {
-            v.category = s.getCategory();
-        } catch (Exception ignored) {
-        }
             } catch (Exception ignored) {
             }
             v.thumb = Img.best(s.getThumbnails(), 360);
@@ -105,6 +101,10 @@ public class Vid {
         v.uploader = s.getUploaderName();
         v.uploaderUrl = s.getUploaderUrl();
         v.uploaderAvatar = Img.best(s.getUploaderAvatars(), 88);
+        try {
+            v.category = s.getCategory();
+        } catch (Exception ignored) {
+        }
         v.thumb = Img.best(s.getThumbnails(), 360);
         v.durationSec = s.getDuration();
         v.views = s.getViewCount();
