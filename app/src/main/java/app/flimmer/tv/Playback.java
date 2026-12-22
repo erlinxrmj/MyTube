@@ -105,6 +105,9 @@ public final class Playback {
         if (YoutubeParsingHelper.isVisionOsStreamingUrl(url)) {
             headers.put("User-Agent", YoutubeParsingHelper.getVisionOsUserAgent(null));
         }
+        if (url.contains("c=ANDROID_VR")) {
+            headers.put("User-Agent", BotGuard.VR_UA); // Links aus dem VR-Umweg
+        }
         return b.setUri(Uri.parse(url))
                 .setHttpMethod(DataSpec.HTTP_METHOD_POST)
                 .setHttpBody(POST_BODY)

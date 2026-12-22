@@ -343,10 +343,6 @@ public class PlayerActivity extends Activity {
         String id = Vid.idFromUrl(newUrl);
         long resumeAt = id != null ? App.db().position(id) : 0;
         final int token = ++loadToken;
-        if (Repo.blocked() && Preview.cached(id) == null) {
-            fallback();
-            return;
-        }
 
         Bg.run(() -> {
             // Schon für die Vorschau geladen? Dann nicht nochmal abfragen.
