@@ -41,9 +41,22 @@ public final class DownloaderImpl extends Downloader {
 
     @Override
     public Response execute(Request request) throws IOException, ReCaptchaException {
-        final String method = request.httpMethod();
         final String url = request.url();
-        final byte[] data = request.dataToSend();
+        if (url.contains("/youtubei/v1/player") && request.dataToSend() != null) {
+            try {
+                return BotGuard.player(this, request);
+            } catch (ReCaptchaException | IOException e) {
+                throw e;
+            } catch (Exception e) {
+                android.util.Log.w("MyTube", "Player-Umweg fehlgeschlagen, normaler Weg", e);
+            }
+        }
+        return raw(request.httpMethod(), url, request.headers(), request.dataToSend());
+    }
+
+    /** Führt eine Anfrage genau so aus, wie sie übergeben wird. */
+    Response raw(String method, String url, Map<String, List<String>> headers, byte[] data)
+            throws IOException, ReCaptchaException {
 
         RequestBody body = null;
         if (data != null) {
@@ -57,7 +70,6 @@ public final class DownloaderImpl extends Downloader {
                 .url(url)
                 .header("User-Agent", USER_AGENT);
 
-        Map<String, List<String>> headers = request.headers();
         if (headers != null) {
             for (Map.Entry<String, List<String>> e : headers.entrySet()) {
                 List<String> values = e.getValue();

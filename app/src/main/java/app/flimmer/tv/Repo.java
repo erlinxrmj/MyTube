@@ -617,12 +617,6 @@ public final class Repo {
                 return shelvesCache;
             }
         }
-        if (blocked()) {
-            // YouTube sperrt gerade: keine neuen Anfragen, die letzte Startseite zeigen (auch wenn sie älter ist)
-            List<Shelf> saved = loadSavedShelves(true);
-            if (saved != null && !saved.isEmpty()) return saved;
-            throw new BlockedException();
-        }
         if (!force) {
             // Gespeicherte Startseite der letzten 3 Stunden verwenden – spart viele Anfragen
             List<Shelf> saved = loadSavedShelves(false);
@@ -1135,18 +1129,46 @@ public final class Repo {
                 }
             });
 
+    /** Ähnliche Videos über die Suche: Titel (und Kanal) des Videos aus dem Verlauf. */
+    private static List<Vid> relatedBySearch(String id) {
+        if (id == null) return Collections.emptyList();
+        try {
+            Vid src = null;
+            for (Vid v : App.db().history(300)) {
+                if (id.equals(v.id)) {
+                    src = v;
+                    break;
+                }
+            }
+            if (src == null || src.title == null) return Collections.emptyList();
+            String q = src.title.replaceAll("[\\[\\](){}|#\"“”„]", " ").replaceAll("\\s+", " ").trim();
+            if (q.length() > 80) q = q.substring(0, 80);
+            List<Vid> out = new ArrayList<>();
+            for (Vid v : search(q).items) {
+                if (v.id != null && !v.id.equals(id) && !v.isChannel) out.add(v);
+            }
+            if (id != null && !out.isEmpty()) relatedCache.put(id, out);
+            return out;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
     public static List<Vid> related(String url) throws Exception {
         String id = Vid.idFromUrl(url);
         if (id != null) {
             List<Vid> cached = relatedCache.get(id);
             if (cached != null) return cached;
         }
-        if (blocked()) throw new BlockedException();
+        if (blocked()) return relatedBySearch(id);
         StreamInfo info;
         try {
             info = StreamInfo.getInfo(yt(), url);
         } catch (Exception e) {
             noteError(e);
+            // Video-Seite gesperrt? Ähnliche Videos dann über die Suche finden (die ist nicht gesperrt)
+            List<Vid> alt = relatedBySearch(id);
+            if (!alt.isEmpty()) return alt;
             throw e;
         }
         try {
