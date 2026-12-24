@@ -155,7 +155,10 @@ public class PlayerActivity extends Activity {
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
                 android.util.Log.w("MyTube", "Wiedergabefehler", error);
-                if (retries < 2 && url != null) {
+                if (url != null && BotGuard.streamsFailed()) {
+                    // Links aus einem Umweg laufen nicht: anderen Weg nehmen
+                    reload(player.getCurrentPosition());
+                } else if (retries < 2 && url != null) {
                     // Links laufen nach einiger Zeit ab: neu laden und an gleicher Stelle weitermachen
                     retries++;
                     long pos = player.getCurrentPosition();
