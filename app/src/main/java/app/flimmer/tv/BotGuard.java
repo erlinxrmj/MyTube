@@ -40,11 +40,13 @@ final class BotGuard {
 
         int first = System.currentTimeMillis() - lastGoodAt < 60 * 60_000L ? lastGood : 0;
         Response last = null;
-        for (int step = first; step < 3; step++) {
+        for (int step = first; step < 4; step++) {
+            if (System.currentTimeMillis() < badUntil[step]) continue;
             Response r;
             try {
-                if (step == 0) r = appWay(dl, url, original, baseHeaders, false);
-                else if (step == 1) r = appWay(dl, url, original, baseHeaders, true);
+                if (step == 0) r = dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend()); // unverändert
+                else if (step == 1) r = appWay(dl, url, original, baseHeaders, false);
+                else if (step == 2) r = appWay(dl, url, original, baseHeaders, true);
                 else r = vrWay(dl, url, original);
             } catch (org.schabi.newpipe.extractor.exceptions.ReCaptchaException e) {
                 throw e;
@@ -64,7 +66,22 @@ final class BotGuard {
         // Auch mit allen Umwegen gesperrt (oder Weg 0 nie versucht): Antwort durchreichen,
         // die App wechselt dann auf die Ersatz-Wiedergabe.
         if (last != null) return last;
-        return appWay(dl, url, original, baseHeaders, false);
+        return dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend());
+    }
+
+    private static final long[] badUntil = new long[4];
+
+    /**
+     * Die Video-Links des zuletzt erfolgreichen Umwegs liessen sich nicht abspielen:
+     * diesen Weg für eine Stunde auslassen. True = es gibt einen anderen Weg, neu laden lohnt sich.
+     */
+    static synchronized boolean streamsFailed() {
+        int step = System.currentTimeMillis() - lastGoodAt < 60 * 60_000L ? lastGood : 0;
+        if (step == 0) return false;
+        badUntil[step] = System.currentTimeMillis() + 60 * 60_000L;
+        lastGood = 0;
+        lastGoodAt = 0;
+        return true;
     }
 
     /** Null = in Ordnung; sonst der Grund, warum es nochmal versucht werden soll. */

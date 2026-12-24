@@ -126,13 +126,8 @@ public class EmbedPlayerActivity extends Activity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                // Nicht vom Player wegnavigieren (z. B. Klick auf „Auf YouTube ansehen“)
-                return !req.getUrl().toString().contains("/embed/");
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String u) {
-                inject();
+                // Nicht von der Player-Seite wegnavigieren (z. B. Klick auf „Auf YouTube ansehen“)
+                return req.isForMainFrame();
             }
         });
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -187,12 +182,9 @@ public class EmbedPlayerActivity extends Activity {
         Preview.stop();
         long startMs = App.db().position(id);
         int startSec = startMs > 15_000 ? (int) (startMs / 1000) : 0;
-        String embed = "https://www.youtube.com/embed/" + id
-                + "?autoplay=1&controls=0&rel=0&playsinline=1&iv_load_policy=3&fs=0&disablekb=1"
-                + "&modestbranding=1&enablejsapi=1&start=" + startSec;
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Referer", "https://www.youtube.com/");
-        web.loadUrl(embed, headers);
+        // Eingebettet wie auf einer normalen Webseite (mit Herkunft/Referer) – direkt geöffnet
+        // meldet YouTube sonst „Fehlercode 152“.
+        web.loadDataWithBaseURL(ORIGIN + "/", hostPage(id, startSec), "text/html", "utf-8", null);
         if (startSec > 0) showToast("Fortgesetzt bei " + Fmt.time(startMs));
 
         loadInfo();
@@ -256,33 +248,38 @@ public class EmbedPlayerActivity extends Activity {
         });
     }
 
-    /** Steuer-Skript: Werbung überspringen, SponsorBlock, Zustand melden, YouTube-Einblendungen ausblenden. */
-    private void inject() {
-        String js = "(function(){"
-                + "if(window.__mt)return;window.__mt=1;window.__seg=window.__seg||[];"
-                + "var st=document.createElement('style');st.textContent="
-                + "'.ytp-chrome-top,.ytp-chrome-bottom,.ytp-pause-overlay,.ytp-watermark,.ytp-gradient-top,"
-                + ".ytp-gradient-bottom,.ytp-ce-element,.ytp-cards-teaser,.ytp-show-cards-title,.ytp-youtube-button,"
-                + ".ytp-impression-link,.ytp-large-play-button,.ytp-spinner{display:none!important}"
-                + "body,html{background:#000!important}';"
-                + "document.head.appendChild(st);"
-                + "setInterval(function(){"
-                + "var v=document.querySelector('video');var p=document.getElementById('movie_player');"
-                + "var ad=!!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')));"
-                + "if(ad&&v){v.muted=true;if(isFinite(v.duration)&&v.duration>0)v.currentTime=v.duration;"
-                + "var b=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(b)b.click();}"
-                + "if(v&&!ad){if(v.muted)v.muted=false;"
-                + "for(var i=0;i<window.__seg.length;i++){var s=window.__seg[i];"
-                + "if(v.currentTime>=s[0]&&v.currentTime<s[1]-0.4){v.currentTime=s[1];MyTube.skipped(s[2]);}}}"
-                + "var e=document.querySelector('.ytp-error-content-wrap-reason,.ytp-error');"
-                + "if(e&&e.offsetParent!==null){MyTube.error(e.innerText||'');}"
-                + "if(v)MyTube.state(v.currentTime||0,v.duration||0,!!v.paused,ad);"
-                + "},400);})();";
-        web.evaluateJavascript(js, null);
+    private static final String ORIGIN = "https://app.mytube.tv";
+
+    /**
+     * Kleine Webseite mit dem offiziellen YouTube-Player (IFrame-API). Steuert Wiedergabe,
+     * SponsorBlock und meldet den Zustand an die App. Werbe-Anfragen blockiert der WebViewClient.
+     */
+    private static String hostPage(String id, int startSec) {
+        return "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
+                + "<meta name=referrer content=strict-origin-when-cross-origin>"
+                + "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}"
+                + "#p,iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head><body>"
+                + "<div id=p></div><script>"
+                + "window.__seg=window.__seg||[];var P=null,ready=false,err=false;"
+                + "function onYouTubeIframeAPIReady(){P=new YT.Player('p',{width:'100%',height:'100%',videoId:'" + id + "',"
+                + "playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,iv_load_policy:3,fs:0,disablekb:1,"
+                + "cc_load_policy:0,start:" + startSec + ",origin:'" + ORIGIN + "',widget_referrer:'" + ORIGIN + "/'},"
+                + "events:{onReady:function(e){ready=true;e.target.unMute();e.target.setVolume(100);e.target.playVideo();},"
+                + "onError:function(e){err=true;MyTube.error('Fehlercode '+e.data);}}});}"
+                + "window.v={get paused(){var s=P.getPlayerState();return s!==1&&s!==3;},"
+                + "play:function(){P.playVideo();},pause:function(){P.pauseVideo();},"
+                + "get currentTime(){return P.getCurrentTime()||0;},set currentTime(x){P.seekTo(x,true);},"
+                + "get duration(){return P.getDuration()||0;}};"
+                + "setInterval(function(){if(!ready||err||!P.getPlayerState)return;"
+                + "var t=v.currentTime,d=v.duration;"
+                + "if(P.getPlayerState()===1){for(var i=0;i<window.__seg.length;i++){var s=window.__seg[i];"
+                + "if(t>=s[0]&&t<s[1]-0.4){P.seekTo(s[1],true);MyTube.skipped(s[2]);}}}"
+                + "MyTube.state(t,d,v.paused,false);},400);"
+                + "</script><script src='https://www.youtube.com/iframe_api'></script></body></html>";
     }
 
     private void js(String code) {
-        if (web != null) web.evaluateJavascript("(function(){var v=document.querySelector('video');if(!v)return;" + code + "})();", null);
+        if (web != null) web.evaluateJavascript("(function(){if(!window.P||!P.getPlayerState)return;" + code + "})();", null);
     }
 
     // ------------------------------------------------------------------ Rückmeldungen aus dem Player
