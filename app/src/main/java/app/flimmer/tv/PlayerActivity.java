@@ -70,6 +70,7 @@ public class PlayerActivity extends Activity {
     private TextView loadStatus;
     private volatile String lastLoadError = "";
     private long prepareAt;
+    private long loadStartAt;
 
     /** Zeigt unter dem Ladekreis, woran gerade gearbeitet wird. */
     private final Runnable statusTicker = new Runnable() {
@@ -85,7 +86,10 @@ public class PlayerActivity extends Activity {
                     t = "Video wird gepuffert … " + sec + " s"
                             + (lastLoadError.isEmpty() ? "" : "\n" + lastLoadError);
                 } else {
+                    long sec = loadStartAt > 0 ? (System.currentTimeMillis() - loadStartAt) / 1000 : 0;
                     t = BotGuard.status.isEmpty() ? "Video wird gesucht …" : BotGuard.status;
+                    if (t.startsWith("Video gefunden")) t += "\nVideo-Links werden entschlüsselt …";
+                    t += "  " + sec + " s";
                 }
                 loadStatus.setText(t);
             }
@@ -408,6 +412,7 @@ public class PlayerActivity extends Activity {
         errorBox.setVisibility(View.GONE);
         loading.setVisibility(View.VISIBLE);
         prepareAt = 0;
+        loadStartAt = System.currentTimeMillis();
         BotGuard.status = "";
         handler.removeCallbacks(watchdog);
         player.stop();
@@ -509,6 +514,7 @@ public class PlayerActivity extends Activity {
         loading.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
         prepareAt = 0;
+        loadStartAt = System.currentTimeMillis();
         BotGuard.status = "";
         handler.removeCallbacks(watchdog);
         Bg.run(() -> StreamInfo.getInfo(Repo.yt(), u), new Bg.Done<StreamInfo>() {
@@ -572,6 +578,7 @@ public class PlayerActivity extends Activity {
     private void showError(String text) {
         handler.removeCallbacks(watchdog);
         prepareAt = 0;
+        loadStartAt = 0;
         loading.setVisibility(View.GONE);
         errorText.setText(text);
         errorBox.setVisibility(View.VISIBLE);
