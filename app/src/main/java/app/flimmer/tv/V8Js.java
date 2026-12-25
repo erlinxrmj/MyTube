@@ -47,17 +47,29 @@ final class V8Js implements JavaScriptInterpreter {
                     // Abgeschirmt ausführen: Das Skript setzt z. B. „location“ – im echten Browser
                     // würde das die Seite wechseln und alles Geladene löschen („leeres Ergebnis“).
                     // Mit with(fg) landen solche Zuweisungen in einem eigenen Objekt statt im Browser.
-                    String js = "(function(){var __mtW=window;var __mtS={};"
-                            // alle eingebauten Browser-Objekte übernehmen, ausser denen, die die Seite verändern
-                            + "Object.getOwnPropertyNames(window).forEach(function(k){"
-                            + "if(/^(location|window|self|globalThis|document|navigator|top|parent|frames|opener|frameElement|__mt.*)$/.test(k))return;"
-                            + "try{__mtS[k]=window[k]}catch(e){}});__mtS.globalThis=__mtS;"
-                            + "(function(){with(__mtS){\n" + fix(code, functionName) + "\n;__mtS.__mt=" + functionName + ";}}).call(__mtS);"
-                            + "__mtW." + id + "=__mtS.__mt;})();"
-                            + "typeof window." + id + "==='function'?'ok':'fehlt'";
                     long t0 = System.currentTimeMillis();
-                    String r = eval(js, 15);
-                    if (r == null || !r.contains("ok")) throw new IllegalStateException("Laden: " + r);
+                    String fixed = fix(code, functionName);
+                    // Weg A: im echten Browser-Umfeld (wie auf youtube.com), nur der Seitenwechsel
+                    // durch „location = …“ wird entfernt.
+                    String a = "(function(){try{(function(){\n"
+                            + fixed.replace("globalThis.location = new URL(\"https://www.youtube.com\");", "")
+                            + "\n;window." + id + "=" + functionName + ";})();"
+                            + "return typeof window." + id + "==='function'?'ok':'fehlt'}catch(e){return 'FEHLER:'+e}})()";
+                    String r = eval(a, 15);
+                    if (r == null || !r.contains("ok")) {
+                        Diag.log("V8 Weg A: " + shortErr(r));
+                        // Weg B: abgeschirmt, eingebaute Funktionen an das echte Fenster gebunden
+                        String b = "(function(){try{var __mtW=window;var __mtS={};"
+                                + "Object.getOwnPropertyNames(window).forEach(function(k){"
+                                + "if(/^(location|window|self|globalThis|document|navigator|top|parent|frames|opener|frameElement|__mt.*)$/.test(k))return;"
+                                + "try{var v=window[k];__mtS[k]=(typeof v==='function'&&/^[a-z]/.test(k))?v.bind(window):v}catch(e){}});"
+                                + "__mtS.globalThis=__mtS;"
+                                + "(function(){with(__mtS){\n" + fixed + "\n;__mtS.__mt=" + functionName + ";}}).call(__mtS);"
+                                + "__mtW." + id + "=__mtS.__mt;"
+                                + "return typeof window." + id + "==='function'?'ok':'fehlt'}catch(e){return 'FEHLER:'+e}})()";
+                        r = eval(b, 15);
+                        if (r == null || !r.contains("ok")) throw new IllegalStateException("Laden B: " + shortErr(r));
+                    }
                     loaded.put(code, id);
                     Diag.log("V8 " + functionName + " geladen " + (System.currentTimeMillis() - t0) + "ms");
                 }
@@ -87,6 +99,11 @@ final class V8Js implements JavaScriptInterpreter {
      * Funktion als „name=function(){...};(...)“ auf – durch das Semikolon wird sie nie aufgerufen
      * („url.set is not a function“). Klammern setzen, damit sie wirklich ausgeführt wird.
      */
+    private static String shortErr(String r) {
+        if (r == null) return "null";
+        return r.length() > 80 ? r.substring(0, 80) : r;
+    }
+
     static String fix(String code, String functionName) {
         if (!"deobfuscate_n_param".equals(functionName)) return code;
         int k = code.lastIndexOf("function deobfuscate_n_param(n){");
