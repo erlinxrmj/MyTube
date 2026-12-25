@@ -38,6 +38,7 @@ final class BotGuard {
         final Map<String, List<String>> baseHeaders = new HashMap<>();
         if (req.headers() != null) baseHeaders.putAll(req.headers());
 
+        final StringBuilder rep = new StringBuilder();
         int first = System.currentTimeMillis() - lastGoodAt < 60 * 60_000L ? lastGood : 0;
         Response last = null;
         for (int step = first; step < STEPS; step++) {
@@ -54,11 +55,14 @@ final class BotGuard {
                 throw e;
             } catch (Exception e) {
                 android.util.Log.w("MyTube", "Player-Weg " + step + " fehlgeschlagen", e);
+                rep.append("\n").append(NAMES[step]).append(": ").append(e.getClass().getSimpleName());
                 continue;
             }
             last = r;
             String why = blockReason(r);
+            rep.append("\n").append(NAMES[step]).append(": ").append(why == null ? "OK" : shorten(why));
             if (why == null) {
+                lastReport = rep.toString();
                 lastGood = step;
                 lastGoodAt = System.currentTimeMillis();
                 return r;
@@ -67,11 +71,24 @@ final class BotGuard {
         }
         // Auch mit allen Umwegen gesperrt (oder Weg 0 nie versucht): Antwort durchreichen,
         // die App wechselt dann auf die Ersatz-Wiedergabe.
+        lastReport = rep.toString();
         if (last != null) return last;
         return dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend());
     }
 
     private static final int STEPS = 6;
+    private static final String[] NAMES = {"Normal", "Kennung", "Neue Kennung", "Samsung-TV", "iOS", "VR"};
+    private static volatile String lastReport = "";
+
+    /** Kurzer Bericht der letzten Anfrage, für die Fehlermeldung (zum Abfotografieren). */
+    static String report() {
+        String r = lastReport;
+        return r.isEmpty() ? "" : "\n\nVersuche:" + r;
+    }
+
+    private static String shorten(String s) {
+        return s.length() > 70 ? s.substring(0, 70) + "…" : s;
+    }
     private static final long[] badUntil = new long[STEPS];
 
     /**

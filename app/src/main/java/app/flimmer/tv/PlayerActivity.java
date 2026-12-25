@@ -168,7 +168,8 @@ public class PlayerActivity extends Activity {
                     long pos = player.getCurrentPosition();
                     String id = Vid.idFromUrl(url);
                     if (id != null && pos > 5000) App.db().savePosition(id, pos);
-                    fallback();
+                    showError("Das Video konnte nicht abgespielt werden (" + error.getErrorCodeName() + ")."
+                            + BotGuard.report());
                 } else {
                     showError("Das Video konnte nicht abgespielt werden.\n" + error.getErrorCodeName());
                 }
@@ -361,8 +362,7 @@ public class PlayerActivity extends Activity {
             @Override
             public void fail(Exception e) {
                 if (destroyed || token != loadToken) return;
-                if (canFallback(e)) fallback();
-                else showError(explain(e));
+                showError(explain(e) + BotGuard.report());
             }
         });
         Bg.run(() -> SponsorBlock.fetch(id), new Bg.Done<List<SponsorBlock.Segment>>() {
@@ -424,8 +424,7 @@ public class PlayerActivity extends Activity {
             @Override
             public void fail(Exception e) {
                 if (destroyed || token != loadToken) return;
-                if (canFallback(e)) fallback();
-                else showError(explain(e));
+                showError(explain(e) + BotGuard.report());
             }
         });
     }
@@ -446,8 +445,7 @@ public class PlayerActivity extends Activity {
             @Override
             public void fail(Exception e) {
                 if (destroyed || token != loadToken) return;
-                if (canFallback(e)) fallback();
-                else showError(explain(e));
+                showError(explain(e) + BotGuard.report());
             }
         });
     }
@@ -470,9 +468,7 @@ public class PlayerActivity extends Activity {
         vid = null;
         url = null; // savePosition in onPause nicht mit 0 überschreiben
         player.stop();
-        EmbedPlayerActivity.open(this, u);
-        finish();
-        overridePendingTransition(0, 0);
+        showError("Das Video konnte nicht geladen werden." + BotGuard.report());
     }
 
     private String explain(Exception e) {
@@ -483,9 +479,8 @@ public class PlayerActivity extends Activity {
             if (t instanceof GeographicRestrictionException)
                 return "Dieses Video ist in deinem Land nicht verfügbar.";
             if (t instanceof org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException)
-                return "Der Videodienst blockiert gerade Anfragen von deinem Internetanschluss.\n"
-                        + "Das geht meist nach einigen Stunden von selbst vorbei.\n"
-                        + "Schneller hilft oft: Router 5 Minuten ausschalten (neue IP-Adresse).";
+                return "YouTube hat alle Wege mit „Bist du ein Bot?“ abgelehnt.\n"
+                        + "Router 5 Minuten ausschalten (neue IP-Adresse) hilft meist sofort.";
             if (t instanceof ReCaptchaException)
                 return "Der Server möchte kurz eine Pause. Bitte in ein paar Minuten nochmal versuchen.";
             if (t instanceof ContentNotAvailableException)
