@@ -57,6 +57,27 @@ public final class DownloaderImpl extends Downloader {
     /** Führt eine Anfrage genau so aus, wie sie übergeben wird. */
     Response raw(String method, String url, Map<String, List<String>> headers, byte[] data)
             throws IOException, ReCaptchaException {
+        String tag = null;
+        for (String k : new String[]{"/player", "/next", "base.js", "iframe_api", "visitor_id"}) {
+            if (url.contains(k)) {
+                tag = k.replace("/", "");
+                break;
+            }
+        }
+        if (tag == null) return rawInner(method, url, headers, data);
+        long t0 = System.currentTimeMillis();
+        try {
+            Response r = rawInner(method, url, headers, data);
+            Diag.log(tag + " HTTP " + r.responseCode() + " " + (System.currentTimeMillis() - t0) + "ms");
+            return r;
+        } catch (IOException | ReCaptchaException e) {
+            Diag.log(tag + " Fehler " + e.getClass().getSimpleName() + " " + (System.currentTimeMillis() - t0) + "ms");
+            throw e;
+        }
+    }
+
+    private Response rawInner(String method, String url, Map<String, List<String>> headers, byte[] data)
+            throws IOException, ReCaptchaException {
 
         RequestBody body = null;
         if (data != null) {

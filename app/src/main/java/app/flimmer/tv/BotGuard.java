@@ -46,13 +46,18 @@ final class BotGuard {
         final StringBuilder rep = new StringBuilder();
         // Mit YouTube-Konto angemeldet? Dann zuerst als angemeldeter Fernseher fragen – das
         // ist der zuverlässigste Weg, YouTube verlangt dann kein „Bist du ein Bot?“.
+        long t0 = System.currentTimeMillis();
         String bearer = TvLogin.accessToken();
+        Diag.log("Zugang " + (bearer != null ? "ok" : "fehlt") + " " + (System.currentTimeMillis() - t0) + "ms");
         lastWasKonto = false;
         if (bearer != null && System.currentTimeMillis() > badKontoUntil) {
             status = "Frage YouTube mit deinem Konto …";
             try {
+                long t1 = System.currentTimeMillis();
                 Response r = clientWay(dl, url, original, TV_SAMSUNG, true, bearer);
                 String why = blockReason(r);
+                Diag.log("Konto-Antwort " + (why == null ? "OK" : shorten(why)) + " "
+                        + (System.currentTimeMillis() - t1) + "ms, " + countFormats(r));
                 rep.append("\nKonto: ").append(why == null ? "OK" : shorten(why));
                 if (why == null) {
                     r = prune(r);
@@ -116,7 +121,8 @@ final class BotGuard {
         String r = lastReport;
         String tip = TvLogin.signedIn() ? ""
                 : "\n\nTipp: Einstellungen → „Mit YouTube-Konto anmelden“ – damit ist die Sperre meist weg.";
-        return (r.isEmpty() ? "" : "\n\nVersuche:" + r) + tip;
+        String d = Diag.text();
+        return (r.isEmpty() ? "" : "\n\nVersuche:" + r) + (d.isEmpty() ? "" : "\n\nProtokoll:\n" + d) + tip;
     }
 
     private static String shorten(String s) {
@@ -174,6 +180,19 @@ final class BotGuard {
                     o.toString(), r.latestUrl());
         } catch (Exception e) {
             return r;
+        }
+    }
+
+    private static String countFormats(Response r) {
+        try {
+            JSONObject sd = new JSONObject(r.responseBody()).optJSONObject("streamingData");
+            if (sd == null) return "keine Streams";
+            org.json.JSONArray af = sd.optJSONArray("adaptiveFormats");
+            int n = af == null ? 0 : af.length(), cipher = 0;
+            for (int i = 0; i < n; i++) if (af.getJSONObject(i).has("signatureCipher")) cipher++;
+            return n + " Formate (" + cipher + " verschl.)" + (sd.has("serverAbrStreamingUrl") ? " SABR" : "");
+        } catch (Exception e) {
+            return "?";
         }
     }
 

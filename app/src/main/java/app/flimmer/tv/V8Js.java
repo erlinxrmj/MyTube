@@ -26,13 +26,17 @@ final class V8Js implements JavaScriptInterpreter {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, String> loaded = new HashMap<>();
     private WebView web;
+    private final CountDownLatch pageReady = new CountDownLatch(1);
     private volatile boolean broken;
     private int counter;
 
     @Override
     public String run(String code, String functionName, String... parameters) {
         if (broken || Looper.myLooper() == Looper.getMainLooper()) {
-            return fallback.run(code, functionName, parameters);
+            long t0 = System.currentTimeMillis();
+            String r = fallback.run(code, functionName, parameters);
+            Diag.log("Rhino " + functionName + " " + (System.currentTimeMillis() - t0) + "ms");
+            return r;
         }
         try {
             String id;
@@ -43,9 +47,11 @@ final class V8Js implements JavaScriptInterpreter {
                     // In eine eigene Funktion packen, damit sich Signatur- und n-Skript nicht stören
                     String js = "(function(){\n" + code + "\n;window." + id + "=" + functionName
                             + ";})();'ok'";
+                    long t0 = System.currentTimeMillis();
                     String r = eval(js, 15);
                     if (r == null || !r.contains("ok")) throw new IllegalStateException("Laden: " + r);
                     loaded.put(code, id);
+                    Diag.log("V8 " + functionName + " geladen " + (System.currentTimeMillis() - t0) + "ms");
                 }
             }
             StringBuilder call = new StringBuilder("String(window.").append(id).append("(");
@@ -59,6 +65,7 @@ final class V8Js implements JavaScriptInterpreter {
             return new JSONArray("[" + r + "]").getString(0);
         } catch (Exception e) {
             android.util.Log.w("MyTube", "V8 nicht nutzbar, nehme Rhino", e);
+            Diag.log("V8 Fehler: " + e.getMessage());
             broken = true;
             return fallback.run(code, functionName, parameters);
         }
@@ -70,12 +77,21 @@ final class V8Js implements JavaScriptInterpreter {
         final String[] out = {null};
         final CountDownLatch done = new CountDownLatch(1);
         main.post(() -> {
-            try {
-                if (web == null) {
-                    web = new WebView(App.get());
-                    web.getSettings().setJavaScriptEnabled(true);
-                    web.getSettings().setBlockNetworkLoads(true);
+            if (web != null) return;
+            web = new WebView(App.get());
+            web.getSettings().setJavaScriptEnabled(true);
+            web.getSettings().setBlockNetworkLoads(true);
+            web.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    pageReady.countDown();
                 }
+            });
+            web.loadDataWithBaseURL("https://localhost/", "<html><body></body></html>", "text/html", "utf-8", null);
+        });
+        if (!pageReady.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Browser startet nicht");
+        main.post(() -> {
+            try {
                 web.evaluateJavascript(js, v -> {
                     out[0] = v;
                     done.countDown();
