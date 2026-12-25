@@ -44,7 +44,7 @@ final class BotGuard {
         String bearer = TvLogin.accessToken();
         if (bearer != null) {
             try {
-                Response r = clientWay(dl, url, original, TV_SIGNED_IN, true, bearer);
+                Response r = clientWay(dl, url, original, TV_SAMSUNG, true, bearer);
                 String why = blockReason(r);
                 rep.append("\nKonto: ").append(why == null ? "OK" : shorten(why));
                 if (why == null) {
@@ -136,6 +136,7 @@ final class BotGuard {
             if ("UNPLAYABLE".equals(status)) {
                 String reason = ps.optString("reason", "").toLowerCase();
                 if (reason.contains("bot") || reason.contains("sign in") || reason.contains("anmelden")
+                        || reason.contains("reload") || reason.contains("neu geladen")
                         || reason.contains("latest version") || reason.contains("neueste version"))
                     return "UNPLAYABLE " + reason;
             }
