@@ -67,6 +67,44 @@ public class PlayerActivity extends Activity {
     private LinearLayout btnChannel, btnSubscribe, btnLater, btnQuality, btnSpeed;
     private ImageView channelAvatar;
     private ProgressBar loading;
+    private TextView loadStatus;
+    private volatile String lastLoadError = "";
+    private long prepareAt;
+
+    /** Zeigt unter dem Ladekreis, woran gerade gearbeitet wird. */
+    private final Runnable statusTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            boolean busy = loading.getVisibility() == View.VISIBLE && errorBox.getVisibility() != View.VISIBLE;
+            loadStatus.setVisibility(busy ? View.VISIBLE : View.GONE);
+            if (busy) {
+                String t;
+                if (prepareAt > 0) {
+                    long sec = (System.currentTimeMillis() - prepareAt) / 1000;
+                    t = "Video wird gepuffert … " + sec + " s"
+                            + (lastLoadError.isEmpty() ? "" : "\n" + lastLoadError);
+                } else {
+                    t = BotGuard.status.isEmpty() ? "Video wird gesucht …" : BotGuard.status;
+                }
+                loadStatus.setText(t);
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    /** Hängt die Wiedergabe beim Puffern? Dann anderen Weg nehmen oder Grund anzeigen. */
+    private final Runnable watchdog = () -> {
+        if (destroyed || url == null || player.getPlaybackState() == Player.STATE_READY
+                || player.getPlaybackState() == Player.STATE_ENDED) return;
+        android.util.Log.w("MyTube", "Wiedergabe hängt: " + lastLoadError);
+        if (BotGuard.streamsFailed()) {
+            reload(player.getCurrentPosition());
+        } else {
+            showError("Das Video lädt nicht (Puffern hängt)."
+                    + (lastLoadError.isEmpty() ? "" : "\n" + lastLoadError) + BotGuard.report());
+        }
+    };
     private RecyclerView relatedList;
     private final RelatedAdapter relatedAdapter = new RelatedAdapter();
 
@@ -141,6 +179,8 @@ public class PlayerActivity extends Activity {
             @Override
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) {
+                    handler.removeCallbacks(watchdog);
+                    prepareAt = 0;
                     Repo.clearBlock();
                     loading.setVisibility(View.GONE);
                     retries = 0;
@@ -175,8 +215,25 @@ public class PlayerActivity extends Activity {
                 }
             }
         });
+        player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
+            @Override
+            public void onLoadError(@NonNull EventTime t, @NonNull androidx.media3.exoplayer.source.LoadEventInfo info,
+                                    @NonNull androidx.media3.exoplayer.source.MediaLoadData data,
+                                    @NonNull java.io.IOException e, boolean canceled) {
+                String msg;
+                if (e instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                    msg = "Server antwortet HTTP "
+                            + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) e).responseCode;
+                } else {
+                    msg = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+                }
+                String host = info.uri == null ? "" : String.valueOf(info.uri.getQueryParameter("c"));
+                lastLoadError = msg + (host.isEmpty() || host.equals("null") ? "" : " (" + host + ")");
+            }
+        });
         playerView.setPlayer(player);
         handler.post(ticker);
+        handler.post(statusTicker);
 
         handleIntent(getIntent());
     }
@@ -276,6 +333,11 @@ public class PlayerActivity extends Activity {
         loading = new ProgressBar(this);
         loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         root.addView(loading, new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.CENTER));
+        loadStatus = Ui.text(this, 15, 0xFFCCCCCC, Ui.regular(this));
+        loadStatus.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams lsp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        lsp.topMargin = Ui.dp(this, 70);
+        root.addView(loadStatus, lsp);
 
         // Fehleranzeige
         errorBox = new LinearLayout(this);
@@ -341,6 +403,9 @@ public class PlayerActivity extends Activity {
         playerView.setControllerShowTimeoutMs(4500);
         errorBox.setVisibility(View.GONE);
         loading.setVisibility(View.VISIBLE);
+        prepareAt = 0;
+        BotGuard.status = "";
+        handler.removeCallbacks(watchdog);
         player.stop();
         player.clearMediaItems();
         maxHeight = Prefs.maxHeight();
@@ -415,6 +480,10 @@ public class PlayerActivity extends Activity {
             public void ok(Playback.Result r) {
                 if (destroyed || token != loadToken) return;
                 player.setMediaSource(r.source, positionMs > 0 ? positionMs : C.TIME_UNSET);
+                lastLoadError = "";
+                prepareAt = System.currentTimeMillis();
+                handler.removeCallbacks(watchdog);
+                handler.postDelayed(watchdog, 20_000);
                 player.prepare();
                 player.setPlayWhenReady(true);
                 Ui.setButtonLabel(btnQuality, r.qualityLabel == null ? "Qualität" : r.qualityLabel);
@@ -434,6 +503,10 @@ public class PlayerActivity extends Activity {
         final String u = url;
         final int token = ++loadToken;
         loading.setVisibility(View.VISIBLE);
+        errorBox.setVisibility(View.GONE);
+        prepareAt = 0;
+        BotGuard.status = "";
+        handler.removeCallbacks(watchdog);
         Bg.run(() -> StreamInfo.getInfo(Repo.yt(), u), new Bg.Done<StreamInfo>() {
             @Override
             public void ok(StreamInfo result) {
@@ -493,6 +566,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void showError(String text) {
+        handler.removeCallbacks(watchdog);
+        prepareAt = 0;
         loading.setVisibility(View.GONE);
         errorText.setText(text);
         errorBox.setVisibility(View.VISIBLE);
