@@ -39,6 +39,25 @@ final class BotGuard {
         if (req.headers() != null) baseHeaders.putAll(req.headers());
 
         final StringBuilder rep = new StringBuilder();
+        // Mit YouTube-Konto angemeldet? Dann zuerst als angemeldeter Fernseher fragen – das
+        // ist der zuverlässigste Weg, YouTube verlangt dann kein „Bist du ein Bot?“.
+        String bearer = TvLogin.accessToken();
+        if (bearer != null) {
+            try {
+                Response r = clientWay(dl, url, original, TV_SIGNED_IN, true, bearer);
+                String why = blockReason(r);
+                rep.append("\nKonto: ").append(why == null ? "OK" : shorten(why));
+                if (why == null) {
+                    lastReport = rep.toString();
+                    return r;
+                }
+            } catch (org.schabi.newpipe.extractor.exceptions.ReCaptchaException e) {
+                throw e;
+            } catch (Exception e) {
+                android.util.Log.w("MyTube", "Konto-Weg fehlgeschlagen", e);
+                rep.append("\nKonto: ").append(e.getClass().getSimpleName());
+            }
+        }
         int first = System.currentTimeMillis() - lastGoodAt < 60 * 60_000L ? lastGood : 0;
         Response last = null;
         for (int step = first; step < STEPS; step++) {
@@ -48,9 +67,9 @@ final class BotGuard {
                 if (step == 0) r = dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend()); // unverändert
                 else if (step == 1) r = appWay(dl, url, original, baseHeaders, false);
                 else if (step == 2) r = appWay(dl, url, original, baseHeaders, true);
-                else if (step == 3) r = clientWay(dl, url, original, TV_SAMSUNG, true);
-                else if (step == 4) r = clientWay(dl, url, original, IOS_PRODUCER, false);
-                else r = clientWay(dl, url, original, ANDROID_VR, false);
+                else if (step == 3) r = clientWay(dl, url, original, TV_SAMSUNG, true, null);
+                else if (step == 4) r = clientWay(dl, url, original, IOS_PRODUCER, false, null);
+                else r = clientWay(dl, url, original, ANDROID_VR, false, null);
             } catch (org.schabi.newpipe.extractor.exceptions.ReCaptchaException e) {
                 throw e;
             } catch (Exception e) {
@@ -83,7 +102,9 @@ final class BotGuard {
     /** Kurzer Bericht der letzten Anfrage, für die Fehlermeldung (zum Abfotografieren). */
     static String report() {
         String r = lastReport;
-        return r.isEmpty() ? "" : "\n\nVersuche:" + r;
+        String tip = TvLogin.signedIn() ? ""
+                : "\n\nTipp: Einstellungen → „Mit YouTube-Konto anmelden“ – damit ist die Sperre meist weg.";
+        return (r.isEmpty() ? "" : "\n\nVersuche:" + r) + tip;
     }
 
     private static String shorten(String s) {
@@ -159,11 +180,13 @@ final class BotGuard {
             "Samsung", "UKS9800", "Tizen", "2.4.0", null};
     private static final String[] IOS_PRODUCER = {"IOS_PRODUCER", "0.147.945", "92", IOS_PRODUCER_UA,
             "Apple", "iPhone16,2", "iPhone", "18.3.2.22D82", null};
+    private static final String[] TV_SIGNED_IN = {"TVHTML5", "7.20260707.07.00", "7", TvLogin.COBALT_UA,
+            null, null, null, null, null};
     private static final String[] ANDROID_VR = {"ANDROID_VR", VR_VERSION, "28", VR_UA,
             "Oculus", "Quest 3", "Android", "12L", "32"};
 
     private static Response clientWay(DownloaderImpl dl, String url, JSONObject original, String[] def,
-                                      boolean needsSignature) throws Exception {
+                                      boolean needsSignature, String bearer) throws Exception {
         JSONObject body = new JSONObject(original.toString());
         JSONObject ctx = body.getJSONObject("context");
         JSONObject old = ctx.getJSONObject("client");
@@ -171,10 +194,10 @@ final class BotGuard {
         c.put("clientName", def[0]);
         c.put("clientVersion", def[1]);
         c.put("userAgent", def[3]);
-        c.put("deviceMake", def[4]);
-        c.put("deviceModel", def[5]);
-        c.put("osName", def[6]);
-        c.put("osVersion", def[7]);
+        if (def[4] != null) c.put("deviceMake", def[4]);
+        if (def[5] != null) c.put("deviceModel", def[5]);
+        if (def[6] != null) c.put("osName", def[6]);
+        if (def[7] != null) c.put("osVersion", def[7]);
         if (def[8] != null) c.put("androidSdkVersion", Integer.parseInt(def[8]));
         c.put("hl", old.optString("hl", "de"));
         c.put("gl", old.optString("gl", "CH"));
@@ -207,6 +230,7 @@ final class BotGuard {
             h.put("Origin", one("https://www.youtube.com"));
             h.put("Referer", one("https://www.youtube.com/tv"));
         }
+        if (bearer != null) h.put("Authorization", one("Bearer " + bearer));
         String visitor = visitorId(dl, body, h);
         if (visitor != null) {
             c.put("visitorData", visitor);

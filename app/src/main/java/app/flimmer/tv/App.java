@@ -25,6 +25,7 @@ public class App extends Application {
         instance = this;
         db = new Db(this);
         Prefs.init(this);
+        TvLogin.init(this);
         applyRegion();
     }
 

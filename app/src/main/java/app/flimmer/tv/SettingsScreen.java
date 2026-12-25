@@ -64,6 +64,25 @@ public class SettingsScreen extends Screen {
         title.setPadding(Ui.dp(c, 8), 0, 0, Ui.dp(c, 6));
         list.addView(title);
 
+        section("Konto");
+        row("Mit YouTube-Konto anmelden",
+                () -> TvLogin.signedIn() ? "Angemeldet  •  Abmelden" : "Hilft gegen „Bist du ein Bot?“",
+                () -> {
+                    if (TvLogin.signedIn()) {
+                        new AlertDialog.Builder(activity)
+                                .setTitle("Vom YouTube-Konto abmelden?")
+                                .setPositiveButton("Abmelden", (d, w) -> {
+                                    TvLogin.signOut();
+                                    pendingFocus = "Mit YouTube-Konto anmelden";
+                                    build();
+                                })
+                                .setNegativeButton("Abbrechen", null)
+                                .show();
+                    } else {
+                        startLogin();
+                    }
+                });
+
         section("Wiedergabe");
         row("Maximale Qualität", () -> Prefs.maxHeight() + "p", () -> {
             int cur = Prefs.maxHeight();
@@ -147,7 +166,7 @@ public class SettingsScreen extends Screen {
                 }));
 
         section("Über");
-        note("MyTube 3.9 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
+        note("MyTube 4.0 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
                 + "Videos über NewPipe Extractor, übersprungene Abschnitte über die SponsorBlock-Community.");
     }
 
@@ -206,6 +225,66 @@ public class SettingsScreen extends Screen {
             pendingFocus = null;
             r.post(r::requestFocus);
         }
+    }
+
+    /** Anmeldung wie bei der YouTube-Fernseher-App: Code auf youtube.com/activate eingeben. */
+    private void startLogin() {
+        Context c = getContext();
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(Ui.dp(c, 28), Ui.dp(c, 20), Ui.dp(c, 28), Ui.dp(c, 10));
+        TextView info = Ui.text(c, 17, Color.WHITE, Ui.regular(c));
+        info.setGravity(Gravity.CENTER);
+        info.setLineSpacing(Ui.dp(c, 4), 1f);
+        info.setText("Code wird geholt …");
+        box.addView(info);
+        TextView code = Ui.text(c, 44, Color.WHITE, Ui.bold(c));
+        code.setGravity(Gravity.CENTER);
+        code.setLetterSpacing(0.12f);
+        code.setPadding(0, Ui.dp(c, 18), 0, Ui.dp(c, 8));
+        box.addView(code);
+        TextView hint = Ui.text(c, 14, Ui.TEXT2, Ui.regular(c));
+        hint.setGravity(Gravity.CENTER);
+        hint.setText("Am besten ein Zweitkonto verwenden. MyTube speichert nur einen Zugangsschlüssel, nie dein Passwort.");
+        box.addView(hint);
+
+        final boolean[] open = {true};
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle("Mit YouTube-Konto anmelden")
+                .setView(box)
+                .setNegativeButton("Abbrechen", null)
+                .setOnDismissListener(d -> open[0] = false)
+                .show();
+
+        new Thread(() -> {
+            try {
+                TvLogin.Code cd = TvLogin.start();
+                activity.runOnUiThread(() -> {
+                    info.setText("Öffne auf dem Handy oder PC\nyoutube.com/activate\nund gib diesen Code ein:");
+                    code.setText(cd.userCode);
+                });
+                while (open[0]) {
+                    Thread.sleep(cd.interval * 1000L);
+                    if (!open[0]) return;
+                    if (TvLogin.poll(cd)) {
+                        activity.runOnUiThread(() -> {
+                            if (dlg.isShowing()) dlg.dismiss();
+                            toast("Angemeldet – Videos laufen jetzt über dein Konto");
+                            pendingFocus = "Mit YouTube-Konto anmelden";
+                            build();
+                        });
+                        return;
+                    }
+                }
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                activity.runOnUiThread(() -> {
+                    info.setText("Anmeldung fehlgeschlagen:\n" + msg);
+                    code.setText("");
+                });
+            }
+        }, "tv-login").start();
     }
 
     private void confirm(String title, Runnable yes) {
