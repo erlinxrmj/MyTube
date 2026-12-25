@@ -106,7 +106,13 @@ public final class Playback {
             headers.put("User-Agent", YoutubeParsingHelper.getVisionOsUserAgent(null));
         }
         if (url.contains("c=ANDROID_VR")) {
-            headers.put("User-Agent", BotGuard.VR_UA); // Links aus dem VR-Umweg
+            headers.put("User-Agent", BotGuard.VR_UA); // Links aus den Umwegen
+        } else if (url.contains("c=TVHTML5")) {
+            headers.put("User-Agent", BotGuard.TV_UA);
+            headers.put("Origin", "https://www.youtube.com");
+            headers.put("Referer", "https://www.youtube.com/");
+        } else if (url.contains("c=IOS_PRODUCER")) {
+            headers.put("User-Agent", BotGuard.IOS_PRODUCER_UA);
         }
         return b.setUri(Uri.parse(url))
                 .setHttpMethod(DataSpec.HTTP_METHOD_POST)

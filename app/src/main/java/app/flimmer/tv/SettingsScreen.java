@@ -147,7 +147,7 @@ public class SettingsScreen extends Screen {
                 }));
 
         section("Über");
-        note("MyTube 3.7 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
+        note("MyTube 3.8 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
                 + "Videos über NewPipe Extractor, übersprungene Abschnitte über die SponsorBlock-Community.");
     }
 

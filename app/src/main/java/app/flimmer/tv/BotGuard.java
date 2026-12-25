@@ -40,14 +40,16 @@ final class BotGuard {
 
         int first = System.currentTimeMillis() - lastGoodAt < 60 * 60_000L ? lastGood : 0;
         Response last = null;
-        for (int step = first; step < 4; step++) {
+        for (int step = first; step < STEPS; step++) {
             if (System.currentTimeMillis() < badUntil[step]) continue;
             Response r;
             try {
                 if (step == 0) r = dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend()); // unverändert
                 else if (step == 1) r = appWay(dl, url, original, baseHeaders, false);
                 else if (step == 2) r = appWay(dl, url, original, baseHeaders, true);
-                else r = vrWay(dl, url, original);
+                else if (step == 3) r = clientWay(dl, url, original, TV_SAMSUNG, true);
+                else if (step == 4) r = clientWay(dl, url, original, IOS_PRODUCER, false);
+                else r = clientWay(dl, url, original, ANDROID_VR, false);
             } catch (org.schabi.newpipe.extractor.exceptions.ReCaptchaException e) {
                 throw e;
             } catch (Exception e) {
@@ -69,7 +71,8 @@ final class BotGuard {
         return dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend());
     }
 
-    private static final long[] badUntil = new long[4];
+    private static final int STEPS = 6;
+    private static final long[] badUntil = new long[STEPS];
 
     /**
      * Die Video-Links des zuletzt erfolgreichen Umwegs liessen sich nicht abspielen:
@@ -126,32 +129,67 @@ final class BotGuard {
         return dl.raw("POST", url, h, body.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    // ------------------------------------------------------------------ Weg 3: VR-App
+    // ------------------------------------------------------------------ Weg 3–5: andere offizielle Apps
+    // Werte wie im Programm yt-dlp (Stand Dezember 2026): Standard dort ist „tv_samsung“ + „visionos“.
 
-    private static Response vrWay(DownloaderImpl dl, String url, JSONObject original) throws Exception {
+    static final String TV_UA = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 "
+            + "(KHTML, like Gecko) Version/2.4.0 TV Safari/538.1";
+    static final String IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 "
+            + "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+
+    /** {clientName, clientVersion, headerId, userAgent, deviceMake, deviceModel, osName, osVersion, androidSdk} */
+    private static final String[] TV_SAMSUNG = {"TVHTML5", "5.20260707", "7", TV_UA,
+            "Samsung", "UKS9800", "Tizen", "2.4.0", null};
+    private static final String[] IOS_PRODUCER = {"IOS_PRODUCER", "0.147.945", "92", IOS_PRODUCER_UA,
+            "Apple", "iPhone16,2", "iPhone", "18.3.2.22D82", null};
+    private static final String[] ANDROID_VR = {"ANDROID_VR", VR_VERSION, "28", VR_UA,
+            "Oculus", "Quest 3", "Android", "12L", "32"};
+
+    private static Response clientWay(DownloaderImpl dl, String url, JSONObject original, String[] def,
+                                      boolean needsSignature) throws Exception {
         JSONObject body = new JSONObject(original.toString());
         JSONObject ctx = body.getJSONObject("context");
         JSONObject old = ctx.getJSONObject("client");
         JSONObject c = new JSONObject();
-        c.put("clientName", "ANDROID_VR");
-        c.put("clientVersion", VR_VERSION);
-        c.put("deviceMake", "Oculus");
-        c.put("deviceModel", "Quest 3");
-        c.put("androidSdkVersion", 32);
-        c.put("osName", "Android");
-        c.put("osVersion", "12L");
-        c.put("userAgent", VR_UA);
+        c.put("clientName", def[0]);
+        c.put("clientVersion", def[1]);
+        c.put("userAgent", def[3]);
+        c.put("deviceMake", def[4]);
+        c.put("deviceModel", def[5]);
+        c.put("osName", def[6]);
+        c.put("osVersion", def[7]);
+        if (def[8] != null) c.put("androidSdkVersion", Integer.parseInt(def[8]));
         c.put("hl", old.optString("hl", "de"));
         c.put("gl", old.optString("gl", "CH"));
         if (old.has("utcOffsetMinutes")) c.put("utcOffsetMinutes", old.optInt("utcOffsetMinutes"));
         ctx.put("client", c);
 
+        if (needsSignature) {
+            // TV-Links sind verschlüsselt: die Bibliothek entschlüsselt sie mit dem Player-Skript,
+            // dafür muss die passende Skript-Version mitgeschickt werden.
+            String videoId = body.optString("videoId", "");
+            int sts = org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
+                    .getSignatureTimestamp(videoId);
+            JSONObject cpc = new JSONObject();
+            cpc.put("signatureTimestamp", sts);
+            cpc.put("html5Preference", "HTML5_PREF_WANTS");
+            JSONObject pc = new JSONObject();
+            pc.put("contentPlaybackContext", cpc);
+            body.put("playbackContext", pc);
+        }
+        body.put("contentCheckOk", true);
+        body.put("racyCheckOk", true);
+
         Map<String, List<String>> h = new HashMap<>();
-        h.put("User-Agent", one(VR_UA));
-        h.put("X-YouTube-Client-Name", one("28"));
-        h.put("X-YouTube-Client-Version", one(VR_VERSION));
+        h.put("User-Agent", one(def[3]));
+        h.put("X-YouTube-Client-Name", one(def[2]));
+        h.put("X-YouTube-Client-Version", one(def[1]));
         h.put("X-Goog-Api-Format-Version", one("2"));
         h.put("Content-Type", one("application/json"));
+        if (needsSignature) {
+            h.put("Origin", one("https://www.youtube.com"));
+            h.put("Referer", one("https://www.youtube.com/tv"));
+        }
         String visitor = visitorId(dl, body, h);
         if (visitor != null) {
             c.put("visitorData", visitor);
