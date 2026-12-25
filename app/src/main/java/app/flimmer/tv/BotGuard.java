@@ -284,7 +284,8 @@ final class BotGuard {
             h.put("Referer", one("https://www.youtube.com/tv"));
         }
         if (bearer != null) h.put("Authorization", one("Bearer " + bearer));
-        String visitor = visitorId(dl, body, h);
+        // Angemeldet braucht es keine Besucher-Kennung – spart eine Anfrage (schnellerer Start)
+        String visitor = bearer != null ? null : visitorId(dl, body, h);
         if (visitor != null) {
             c.put("visitorData", visitor);
             h.put("X-Goog-Visitor-Id", one(visitor));

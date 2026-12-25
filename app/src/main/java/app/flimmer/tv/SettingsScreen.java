@@ -166,7 +166,7 @@ public class SettingsScreen extends Screen {
                 }));
 
         section("Über");
-        note("MyTube 4.5 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
+        note("MyTube 4.6 – entwickelt von Erlin Ramaj.\nKein Konto, keine Werbung, kein Tracking. Abos, Verlauf und Suchen bleiben auf diesem Gerät. "
                 + "Videos über NewPipe Extractor, übersprungene Abschnitte über die SponsorBlock-Community.");
     }
 
