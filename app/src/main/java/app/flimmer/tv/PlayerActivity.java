@@ -373,7 +373,8 @@ public class PlayerActivity extends Activity {
         relatedList.setClipToPadding(false);
         relatedList.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         relatedList.setItemAnimator(null);
-        relatedPanel.addView(relatedList, new LinearLayout.LayoutParams(-1, -2));
+        // Feste Höhe = ganze Kachel (Bild + 2 Zeilen Titel + Kanal), damit nichts abgeschnitten wird
+        relatedPanel.addView(relatedList, new LinearLayout.LayoutParams(-1, relatedRowHeight()));
         relatedPanel.setVisibility(View.GONE);
 
         setContentView(root);
@@ -721,6 +722,13 @@ public class PlayerActivity extends Activity {
         });
     }
 
+    private int relatedRowHeight() {
+        int w = Ui.dp(this, 224);
+        int thumb = (w - Ui.dp(this, 12)) * 9 / 16;
+        // Rahmen 6+6, Titel 2 Zeilen à ~22, Kanalzeile ~20, Abstände, Liste oben/unten 6+6
+        return thumb + Ui.dp(this, 12 + 8 + 46 + 5 + 22 + 10 + 12 + 12);
+    }
+
     /** Mit Empfehlungen: oberen Abstand verkleinern, damit die Kacheln samt Titel ganz aufs Bild passen. */
     private void compactControls(boolean compact) {
         View bottom = playerView.findViewById(R.id.yt_bottom);
@@ -730,8 +738,19 @@ public class PlayerActivity extends Activity {
         if (compact) bottom.setBackgroundColor(0xD9000000);
         else bottom.setBackgroundResource(R.drawable.scrim_bottom);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) relatedPanel.getLayoutParams();
-        lp.topMargin = Ui.dp(this, 10);
+        lp.topMargin = Ui.dp(this, compact ? 8 : 22);
         relatedPanel.setLayoutParams(lp);
+        View meta = playerView.findViewById(R.id.yt_meta);
+        if (meta != null) meta.setVisibility(View.VISIBLE);
+        if (compact) {
+            // Sicherheitsnetz: passt es trotzdem nicht aufs Bild, Abstände und Kanalzeile weglassen
+            bottom.post(() -> {
+                View parent = (View) bottom.getParent();
+                if (parent == null || bottom.getHeight() <= parent.getHeight()) return;
+                bottom.setPadding(bottom.getPaddingLeft(), Ui.dp(this, 8), bottom.getPaddingRight(), Ui.dp(this, 6));
+                if (meta != null) meta.setVisibility(View.GONE);
+            });
+        }
     }
 
     private void hideRelated() {
