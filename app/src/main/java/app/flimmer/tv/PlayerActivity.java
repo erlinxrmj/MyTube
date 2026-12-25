@@ -94,15 +94,18 @@ public class PlayerActivity extends Activity {
     };
 
     /** Hängt die Wiedergabe beim Puffern? Dann anderen Weg nehmen oder Grund anzeigen. */
-    private final Runnable watchdog = () -> {
-        if (destroyed || url == null || player.getPlaybackState() == Player.STATE_READY
-                || player.getPlaybackState() == Player.STATE_ENDED) return;
-        android.util.Log.w("MyTube", "Wiedergabe hängt: " + lastLoadError);
-        if (BotGuard.streamsFailed()) {
-            reload(player.getCurrentPosition());
-        } else {
-            showError("Das Video lädt nicht (Puffern hängt)."
-                    + (lastLoadError.isEmpty() ? "" : "\n" + lastLoadError) + BotGuard.report());
+    private final Runnable watchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || url == null || player.getPlaybackState() == Player.STATE_READY
+                    || player.getPlaybackState() == Player.STATE_ENDED) return;
+            android.util.Log.w("MyTube", "Wiedergabe hängt: " + lastLoadError);
+            if (BotGuard.streamsFailed()) {
+                reload(player.getCurrentPosition());
+            } else {
+                showError("Das Video lädt nicht (Puffern hängt)."
+                        + (lastLoadError.isEmpty() ? "" : "\n" + lastLoadError) + BotGuard.report());
+            }
         }
     };
     private RecyclerView relatedList;
