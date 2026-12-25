@@ -32,7 +32,7 @@ final class FastJs implements JavaScriptInterpreter {
             Scriptable scope = scopes.get(code);
             if (scope == null) {
                 scope = cx.initSafeStandardObjects();
-                cx.evaluateString(scope, code, functionName, 1, null);
+                cx.evaluateString(scope, V8Js.fix(code, functionName), functionName, 1, null);
                 scopes.put(code, scope);
             }
             Function f = (Function) scope.get(functionName, scope);

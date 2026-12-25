@@ -44,9 +44,17 @@ final class V8Js implements JavaScriptInterpreter {
                 id = loaded.get(code);
                 if (id == null) {
                     id = "mt" + (++counter);
-                    // In eine eigene Funktion packen, damit sich Signatur- und n-Skript nicht stören
-                    String js = "(function(){\n" + code + "\n;window." + id + "=" + functionName
-                            + ";})();'ok'";
+                    // Abgeschirmt ausführen: Das Skript setzt z. B. „location“ – im echten Browser
+                    // würde das die Seite wechseln und alles Geladene löschen („leeres Ergebnis“).
+                    // Mit with(fg) landen solche Zuweisungen in einem eigenen Objekt statt im Browser.
+                    String js = "(function(){var __mtW=window;var __mtS={};"
+                            // alle eingebauten Browser-Objekte übernehmen, ausser denen, die die Seite verändern
+                            + "Object.getOwnPropertyNames(window).forEach(function(k){"
+                            + "if(/^(location|window|self|globalThis|document|navigator|top|parent|frames|opener|frameElement|__mt.*)$/.test(k))return;"
+                            + "try{__mtS[k]=window[k]}catch(e){}});__mtS.globalThis=__mtS;"
+                            + "(function(){with(__mtS){\n" + fix(code, functionName) + "\n;__mtS.__mt=" + functionName + ";}}).call(__mtS);"
+                            + "__mtW." + id + "=__mtS.__mt;})();"
+                            + "typeof window." + id + "==='function'?'ok':'fehlt'";
                     long t0 = System.currentTimeMillis();
                     String r = eval(js, 15);
                     if (r == null || !r.contains("ok")) throw new IllegalStateException("Laden: " + r);
@@ -54,21 +62,41 @@ final class V8Js implements JavaScriptInterpreter {
                     Diag.log("V8 " + functionName + " geladen " + (System.currentTimeMillis() - t0) + "ms");
                 }
             }
-            StringBuilder call = new StringBuilder("String(window.").append(id).append("(");
+            StringBuilder call = new StringBuilder("(function(){try{return String(window.").append(id).append("(");
             for (int i = 0; i < parameters.length; i++) {
                 if (i > 0) call.append(',');
                 call.append(JSONObject.quote(parameters[i]));
             }
-            call.append("))");
+            call.append("))}catch(e){return 'FEHLER:'+e}})()");
             String r = eval(call.toString(), 5);
             if (r == null || r.equals("null")) throw new IllegalStateException("leeres Ergebnis");
-            return new JSONArray("[" + r + "]").getString(0);
+            String v = new JSONArray("[" + r + "]").getString(0);
+            if (v.startsWith("FEHLER:")) throw new IllegalStateException(v);
+            return v;
         } catch (Exception e) {
             android.util.Log.w("MyTube", "V8 nicht nutzbar, nehme Rhino", e);
-            Diag.log("V8 Fehler: " + e.getMessage());
+            String m = String.valueOf(e.getMessage());
+            Diag.log("V8 Fehler: " + (m.length() > 90 ? m.substring(0, 90) : m));
             broken = true;
             return fallback.run(code, functionName, parameters);
         }
+    }
+
+    /**
+     * Fehler in der Bibliothek (NewPipe Extractor 0.27.2) beheben: Der n-Parameter-Helfer ruft die
+     * Funktion als „name=function(){...};(...)“ auf – durch das Semikolon wird sie nie aufgerufen
+     * („url.set is not a function“). Klammern setzen, damit sie wirklich ausgeführt wird.
+     */
+    static String fix(String code, String functionName) {
+        if (!"deobfuscate_n_param".equals(functionName)) return code;
+        int k = code.lastIndexOf("function deobfuscate_n_param(n){");
+        if (k < 0) return code;
+        String tail = code.substring(k);
+        String bad = "};(\"https://www.youtube.com/\", \"s\", undefined)";
+        if (!tail.contains(bad)) return code;
+        tail = tail.replaceFirst("const url = ", "const url = (")
+                .replace(bad, "})(\"https://www.youtube.com/\", \"s\", undefined)");
+        return code.substring(0, k) + tail;
     }
 
     /** Führt JavaScript im unsichtbaren Browser aus und wartet auf das Ergebnis (als JSON). */
