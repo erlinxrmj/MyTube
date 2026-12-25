@@ -42,13 +42,17 @@ final class BotGuard {
         // Mit YouTube-Konto angemeldet? Dann zuerst als angemeldeter Fernseher fragen – das
         // ist der zuverlässigste Weg, YouTube verlangt dann kein „Bist du ein Bot?“.
         String bearer = TvLogin.accessToken();
-        if (bearer != null) {
+        lastWasKonto = false;
+        if (bearer != null && System.currentTimeMillis() > badKontoUntil) {
+            status = "Frage YouTube mit deinem Konto …";
             try {
                 Response r = clientWay(dl, url, original, TV_SAMSUNG, true, bearer);
                 String why = blockReason(r);
                 rep.append("\nKonto: ").append(why == null ? "OK" : shorten(why));
                 if (why == null) {
                     lastReport = rep.toString();
+                    lastWasKonto = true;
+                    status = "Video gefunden (Konto)";
                     return r;
                 }
             } catch (org.schabi.newpipe.extractor.exceptions.ReCaptchaException e) {
@@ -62,6 +66,7 @@ final class BotGuard {
         Response last = null;
         for (int step = first; step < STEPS; step++) {
             if (System.currentTimeMillis() < badUntil[step]) continue;
+            status = "Frage YouTube: " + NAMES[step] + " …";
             Response r;
             try {
                 if (step == 0) r = dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend()); // unverändert
@@ -82,6 +87,7 @@ final class BotGuard {
             rep.append("\n").append(NAMES[step]).append(": ").append(why == null ? "OK" : shorten(why));
             if (why == null) {
                 lastReport = rep.toString();
+                status = "Video gefunden (" + NAMES[step] + ")";
                 lastGood = step;
                 lastGoodAt = System.currentTimeMillis();
                 return r;
@@ -116,7 +122,16 @@ final class BotGuard {
      * Die Video-Links des zuletzt erfolgreichen Umwegs liessen sich nicht abspielen:
      * diesen Weg für eine Stunde auslassen. True = es gibt einen anderen Weg, neu laden lohnt sich.
      */
+    static volatile String status = "";
+    private static volatile boolean lastWasKonto;
+    private static volatile long badKontoUntil;
+
     static synchronized boolean streamsFailed() {
+        if (lastWasKonto) {
+            lastWasKonto = false;
+            badKontoUntil = System.currentTimeMillis() + 60 * 60_000L;
+            return true;
+        }
         int step = System.currentTimeMillis() - lastGoodAt < 60 * 60_000L ? lastGood : 0;
         if (step == 0) return false;
         badUntil[step] = System.currentTimeMillis() + 60 * 60_000L;
