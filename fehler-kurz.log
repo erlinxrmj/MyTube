@@ -1,0 +1,26 @@
+64:/home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/PlayerActivity.java:98: error: illegal forward reference
+67:/home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/PlayerActivity.java:98: error: illegal forward reference
+70:Note: Some input files use or override a deprecated API.
+71:Note: Recompile with -Xlint:deprecation for details.
+72:Note: /home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/Repo.java uses unchecked or unsafe operations.
+73:Note: Recompile with -Xlint:unchecked for details.
+76:> Task :app:compileReleaseJavaWithJavac FAILED
+83:* What went wrong:
+86:  Note: /home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/Repo.java uses unchecked or unsafe operations.
+87:  Note: Recompile with -Xlint:unchecked for details.
+88:  Note: Recompile with -Xlint:deprecation for details.
+89:  Note: Some input files use or override a deprecated API.
+90:  /home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/PlayerActivity.java:98: error: illegal forward reference
+93:  /home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/PlayerActivity.java:98: error: illegal forward reference
+102:* Exception is:
+103:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseJavaWithJavac'.
+112:	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+135:Caused by: org.gradle.api.internal.tasks.compile.CompilationFailedException: Compilation failed; see the compiler output below.
+136:Note: /home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/Repo.java uses unchecked or unsafe operations.
+137:Note: Recompile with -Xlint:unchecked for details.
+138:Note: Recompile with -Xlint:deprecation for details.
+139:Note: Some input files use or override a deprecated API.
+140:/home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/PlayerActivity.java:98: error: illegal forward reference
+143:/home/runner/work/MyTube/MyTube/app/src/main/java/app/flimmer/tv/PlayerActivity.java:98: error: illegal forward reference
+275:	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+300:BUILD FAILED in 16s
