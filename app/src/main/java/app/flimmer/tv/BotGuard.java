@@ -35,6 +35,11 @@ final class BotGuard {
     static Response player(DownloaderImpl dl, Request req) throws Exception {
         final String url = req.url();
         final JSONObject original = new JSONObject(new String(req.dataToSend(), StandardCharsets.UTF_8));
+        // Nur die eigentliche Video-Anfrage umleiten, nicht die Zusatzanfrage für Beschreibung/Bilder
+        String cn = original.optJSONObject("context") == null ? "" : original.getJSONObject("context")
+                .optJSONObject("client") == null ? "" : original.getJSONObject("context").getJSONObject("client")
+                .optString("clientName", "");
+        if (!"VISIONOS".equals(cn)) return dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend());
         final Map<String, List<String>> baseHeaders = new HashMap<>();
         if (req.headers() != null) baseHeaders.putAll(req.headers());
 
@@ -50,6 +55,7 @@ final class BotGuard {
                 String why = blockReason(r);
                 rep.append("\nKonto: ").append(why == null ? "OK" : shorten(why));
                 if (why == null) {
+                    r = prune(r);
                     lastReport = rep.toString();
                     lastWasKonto = true;
                     status = "Video gefunden (Konto)";
@@ -138,6 +144,37 @@ final class BotGuard {
         lastGood = 0;
         lastGoodAt = 0;
         return true;
+    }
+
+    /**
+     * TV-Links müssen einzeln entschlüsselt werden. Formate, die MyTube nie nimmt (über der
+     * eingestellten Höchstqualität, AV1), vorher entfernen – spart viel Rechenzeit auf dem Fernseher.
+     */
+    private static Response prune(Response r) {
+        try {
+            JSONObject o = new JSONObject(r.responseBody());
+            JSONObject sd = o.optJSONObject("streamingData");
+            if (sd == null) return r;
+            org.json.JSONArray af = sd.optJSONArray("adaptiveFormats");
+            if (af == null) return r;
+            int max = Prefs.maxHeight();
+            org.json.JSONArray keep = new org.json.JSONArray();
+            for (int i = 0; i < af.length(); i++) {
+                JSONObject f = af.getJSONObject(i);
+                String mime = f.optString("mimeType", "");
+                if (mime.startsWith("video/")) {
+                    if (f.optInt("height", 0) > max) continue;
+                    if (mime.contains("av01") && !"any".equals(Prefs.codec())) continue;
+                }
+                keep.put(f);
+            }
+            if (keep.length() == 0) return r;
+            sd.put("adaptiveFormats", keep);
+            return new Response(r.responseCode(), r.responseMessage(), r.responseHeaders(),
+                    o.toString(), r.latestUrl());
+        } catch (Exception e) {
+            return r;
+        }
     }
 
     /** Null = in Ordnung; sonst der Grund, warum es nochmal versucht werden soll. */

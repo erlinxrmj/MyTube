@@ -27,6 +27,9 @@ public class App extends Application {
         Prefs.init(this);
         TvLogin.init(this);
         applyRegion();
+        // Entschlüsselungs-Skript nur einmal übersetzen statt bei jedem Video-Link
+        org.schabi.newpipe.extractor.utils.JavaScript.setExternalJavaScriptInterpreter(new FastJs());
+        if (TvLogin.signedIn()) FastJs.warmUp();
     }
 
     /** Sprache Deutsch, Inhalte für die gewählte Region (Standard: Schweiz). */
