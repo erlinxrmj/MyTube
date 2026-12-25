@@ -91,9 +91,21 @@ public class PlayerActivity extends Activity {
                     if (t.startsWith("Video gefunden")) t += "\nVideo-Links werden entschlüsselt …";
                     t += "  " + sec + " s";
                 }
+                String d = Diag.text();
+                if (!d.isEmpty()) t += "\n\n" + d;
                 loadStatus.setText(t);
             }
             handler.postDelayed(this, 500);
+        }
+    };
+
+    /** Video-Infos kommen nicht innerhalb von 30 s: Grund anzeigen statt ewig zu laden. */
+    private final Runnable infoTimeout = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed || url == null || prepareAt > 0 || errorBox.getVisibility() == View.VISIBLE) return;
+            loadToken++; // späte Antwort ignorieren
+            showError("Das Laden dauert zu lange." + BotGuard.report());
         }
     };
 
@@ -414,6 +426,9 @@ public class PlayerActivity extends Activity {
         prepareAt = 0;
         loadStartAt = System.currentTimeMillis();
         BotGuard.status = "";
+        Diag.reset();
+        handler.removeCallbacks(infoTimeout);
+        handler.postDelayed(infoTimeout, 30_000);
         handler.removeCallbacks(watchdog);
         player.stop();
         player.clearMediaItems();
@@ -490,6 +505,8 @@ public class PlayerActivity extends Activity {
                 if (destroyed || token != loadToken) return;
                 player.setMediaSource(r.source, positionMs > 0 ? positionMs : C.TIME_UNSET);
                 lastLoadError = "";
+                handler.removeCallbacks(infoTimeout);
+                Diag.log("Player startet (" + (r.qualityLabel == null ? "?" : r.qualityLabel) + ")");
                 prepareAt = System.currentTimeMillis();
                 handler.removeCallbacks(watchdog);
                 handler.postDelayed(watchdog, 20_000);
@@ -516,6 +533,9 @@ public class PlayerActivity extends Activity {
         prepareAt = 0;
         loadStartAt = System.currentTimeMillis();
         BotGuard.status = "";
+        Diag.reset();
+        handler.removeCallbacks(infoTimeout);
+        handler.postDelayed(infoTimeout, 30_000);
         handler.removeCallbacks(watchdog);
         Bg.run(() -> StreamInfo.getInfo(Repo.yt(), u), new Bg.Done<StreamInfo>() {
             @Override
@@ -577,9 +597,11 @@ public class PlayerActivity extends Activity {
 
     private void showError(String text) {
         handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(infoTimeout);
         prepareAt = 0;
         loadStartAt = 0;
         loading.setVisibility(View.GONE);
+        errorText.setTextSize(text.length() > 260 ? 12.5f : 17f);
         errorText.setText(text);
         errorBox.setVisibility(View.VISIBLE);
         errorBox.getChildAt(1).requestFocus();
