@@ -139,31 +139,56 @@ final class TvLogin {
 
     private static String[] cached;
 
-    /** Kennung der Fernseher-App frisch aus youtube.com/tv lesen (wie SmartTube). */
+    /** Kennung der Fernseher-App frisch aus youtube.com/tv lesen (wie SmartTube und YouTube.js). */
     private static synchronized String[] credentials() throws Exception {
         if (cached != null) return cached;
-        try {
-            String page = get("https://www.youtube.com/tv");
-            Matcher m = Pattern.compile("<script[^>]*id=\"base-js\"[^>]*src=\"([^\"]+)\"").matcher(page);
-            if (m.find()) {
-                String src = m.group(1);
-                if (src.startsWith("/")) src = "https://www.youtube.com" + src;
-                String js = get(src);
-                Matcher c = Pattern.compile("clientId:\"([^\"]+)\",[^\"]*?:\"([^\"]+)\"").matcher(js);
-                if (c.find() && c.group(1).endsWith(".apps.googleusercontent.com")) {
-                    cached = new String[]{c.group(1), c.group(2)};
-                    return cached;
+        String problem = "keine Antwort";
+        // Verschiedene Fernseher-Kennungen probieren; YouTube liefert je nach Kennung andere Seiten
+        String[] uas = {"Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version", COBALT_UA,
+                "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) "
+                        + "Version/6.0 TV Safari/537.36"};
+        for (String ua : uas) {
+            try {
+                String page = get("https://www.youtube.com/tv", ua);
+                Matcher m = Pattern.compile("<script[^>]*id=\"base-js\"[^>]*src=\"([^\"]+)\"").matcher(page);
+                if (!m.find()) {
+                    m = Pattern.compile("src=\"([^\"]*?/kabuki/[^\"]*?base\\.js)\"").matcher(page);
+                    if (!m.find()) {
+                        problem = page.contains("consent") ? "Cookie-Abfrage statt TV-Seite"
+                                : "kein TV-Skript auf der Seite (" + page.length() + " Zeichen)";
+                        continue;
+                    }
                 }
+                String src = m.group(1).replace("\\/", "/");
+                if (src.startsWith("//")) src = "https:" + src;
+                else if (src.startsWith("/")) src = "https://www.youtube.com" + src;
+                String js = get(src, ua);
+                Matcher c = Pattern.compile("clientId:\"([^\"]+)\",[^\"]*?:\"([^\"]+)\"").matcher(js);
+                while (c.find()) {
+                    if (c.group(1).endsWith(".apps.googleusercontent.com")) {
+                        cached = new String[]{c.group(1), c.group(2)};
+                        return cached;
+                    }
+                }
+                problem = "Kennung nicht im TV-Skript gefunden";
+            } catch (Exception e) {
+                problem = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
             }
-        } catch (Exception ignored) {
         }
-        throw new Exception("Anmelde-Daten von youtube.com/tv konnten nicht gelesen werden.");
+        throw new Exception("Anmelde-Daten von youtube.com/tv konnten nicht gelesen werden (" + problem + ").");
     }
 
-    private static String get(String url) throws Exception {
-        Request r = new Request.Builder().url(url).header("User-Agent", COBALT_UA).build();
+    private static String get(String url, String ua) throws Exception {
+        Request r = new Request.Builder().url(url)
+                .header("User-Agent", ua)
+                .header("Referer", "https://www.youtube.com/tv")
+                .header("Accept-Language", "en-US")
+                // Ohne diese Cookies leitet YouTube in Europa auf die Cookie-Abfrage um
+                .header("Cookie", "SOCS=CAI; CONSENT=YES+cb")
+                .build();
         try (Response res = DownloaderImpl.get().client().newCall(r).execute()) {
             ResponseBody body = res.body();
+            if (!res.isSuccessful()) throw new Exception("HTTP " + res.code());
             return body == null ? "" : body.string();
         }
     }
@@ -173,6 +198,7 @@ final class TvLogin {
                 .header("User-Agent", COBALT_UA)
                 .header("Origin", "https://www.youtube.com")
                 .header("Referer", "https://www.youtube.com/tv")
+                .header("Cookie", "SOCS=CAI; CONSENT=YES+cb")
                 .post(RequestBody.create(body.toString(), JSON)).build();
         try (Response res = DownloaderImpl.get().client().newCall(r).execute()) {
             ResponseBody b = res.body();
