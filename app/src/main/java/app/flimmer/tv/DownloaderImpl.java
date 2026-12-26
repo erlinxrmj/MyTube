@@ -58,21 +58,50 @@ public final class DownloaderImpl extends Downloader {
     Response raw(String method, String url, Map<String, List<String>> headers, byte[] data)
             throws IOException, ReCaptchaException {
         String tag = null;
-        for (String k : new String[]{"/player", "/next", "base.js", "iframe_api", "visitor_id"}) {
+        for (String k : new String[]{"base.js", "/player", "/next", "iframe_api", "visitor_id"}) {
             if (url.contains(k)) {
                 tag = k.replace("/", "");
                 break;
             }
         }
         if (tag == null) return rawInner(method, url, headers, data);
+        // Das Player-Skript (3 MB) steckt unter einer festen Versionsadresse: nur einmal laden
+        java.io.File cache = "base.js".equals(tag) && "GET".equals(method)
+                ? new java.io.File(app().getCacheDir(), "player-" + Integer.toHexString(url.hashCode()) + ".js") : null;
+        if (cache != null && cache.length() > 500_000) {
+            try {
+                String js = new String(java.nio.file.Files.readAllBytes(cache.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                return new Response(200, "OK", new java.util.HashMap<>(), js, url);
+            } catch (IOException ignored) {
+            }
+        }
         long t0 = System.currentTimeMillis();
         try {
             Response r = rawInner(method, url, headers, data);
+            if (cache != null && r.responseCode() == 200) store(cache, r.responseBody());
             Diag.log(tag + " HTTP " + r.responseCode() + " " + (System.currentTimeMillis() - t0) + "ms");
             return r;
         } catch (IOException | ReCaptchaException e) {
             Diag.log(tag + " Fehler " + e.getClass().getSimpleName() + " " + (System.currentTimeMillis() - t0) + "ms");
             throw e;
+        }
+    }
+
+    private static android.content.Context app() {
+        return App.get();
+    }
+
+    /** Skript speichern (erst vollständig schreiben, dann umbenennen) und alte Versionen löschen. */
+    private static void store(java.io.File target, String js) {
+        if (js == null || js.length() < 500_000) return;
+        try {
+            java.io.File[] old = target.getParentFile().listFiles((d, n) -> n.startsWith("player-"));
+            if (old != null) for (java.io.File f : old) f.delete();
+            java.io.File tmp = new java.io.File(target.getPath() + ".tmp");
+            java.nio.file.Files.write(tmp.toPath(), js.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            tmp.renameTo(target);
+        } catch (IOException ignored) {
         }
     }
 

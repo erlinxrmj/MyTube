@@ -60,7 +60,7 @@ final class BotGuard {
                         + (System.currentTimeMillis() - t1) + "ms, " + countFormats(r));
                 rep.append("\nKonto: ").append(why == null ? "OK" : shorten(why));
                 if (why == null) {
-                    r = prune(r);
+                    r = decipher(prune(r), original.optString("videoId", ""));
                     lastReport = rep.toString();
                     lastWasKonto = true;
                     status = "Video gefunden (Konto)";
@@ -83,7 +83,10 @@ final class BotGuard {
                 if (step == 0) r = dl.raw(req.httpMethod(), url, req.headers(), req.dataToSend()); // unverändert
                 else if (step == 1) r = appWay(dl, url, original, baseHeaders, false);
                 else if (step == 2) r = appWay(dl, url, original, baseHeaders, true);
-                else if (step == 3) r = clientWay(dl, url, original, TV_SAMSUNG, true, null);
+                else if (step == 3) {
+                    r = clientWay(dl, url, original, TV_SAMSUNG, true, null);
+                    if (blockReason(r) == null) r = decipher(prune(r), original.optString("videoId", ""));
+                }
                 else if (step == 4) r = clientWay(dl, url, original, IOS_PRODUCER, false, null);
                 else r = clientWay(dl, url, original, ANDROID_VR, false, null);
             } catch (org.schabi.newpipe.extractor.exceptions.ReCaptchaException e) {
@@ -139,6 +142,7 @@ final class BotGuard {
     private static volatile long badKontoUntil;
 
     static synchronized boolean streamsFailed() {
+        new Thread(FastJs::forget, "js-forget").start();
         if (lastWasKonto) {
             lastWasKonto = false;
             badKontoUntil = System.currentTimeMillis() + 60 * 60_000L;
@@ -181,6 +185,50 @@ final class BotGuard {
         } catch (Exception e) {
             return r;
         }
+    }
+
+    /**
+     * Musikvideos und offizielle Videos: verschlüsselte Links ({@code signatureCipher}) in normale
+     * Links umwandeln, bevor die Bibliothek sie sieht – die kann das aktuelle Skript nicht lesen.
+     */
+    private static Response decipher(Response r, String videoId) throws Exception {
+        JSONObject o = new JSONObject(r.responseBody());
+        JSONObject sd = o.optJSONObject("streamingData");
+        if (sd == null) return r;
+        int done = 0, failed = 0;
+        String why = "";
+        for (String key : new String[]{"formats", "adaptiveFormats"}) {
+            org.json.JSONArray list = sd.optJSONArray(key);
+            if (list == null) continue;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject f = list.getJSONObject(i);
+                String cipher = f.optString("signatureCipher", f.optString("cipher", ""));
+                if (cipher.isEmpty() || f.has("url")) continue;
+                try {
+                    Map<String, String> q = new HashMap<>();
+                    for (String part : cipher.split("&")) {
+                        int eq = part.indexOf('=');
+                        if (eq > 0) q.put(part.substring(0, eq), java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8"));
+                    }
+                    String sp = q.get("sp") == null ? "signature" : q.get("sp");
+                    String sig = FastJs.signature(videoId, q.get("s"));
+                    f.put("url", q.get("url") + "&" + sp + "=" + java.net.URLEncoder.encode(sig, "UTF-8"));
+                    f.remove("signatureCipher");
+                    f.remove("cipher");
+                    done++;
+                } catch (Exception e) {
+                    failed++;
+                    why = String.valueOf(e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
+                    if (done == 0 && failed >= 2) break; // klappt grundsätzlich nicht – nicht 30-mal versuchen
+                }
+            }
+        }
+        if (done + failed == 0) return r;
+        Diag.log("Signaturen " + done + " ok, " + failed + " Fehler " + shorten(why));
+        // Nichts entschlüsselt: den nächsten Weg versuchen
+        if (done == 0) throw new IllegalStateException("Signatur");
+        return new Response(r.responseCode(), r.responseMessage(), r.responseHeaders(),
+                o.toString(), r.latestUrl());
     }
 
     private static String countFormats(Response r) {
@@ -279,6 +327,7 @@ final class BotGuard {
         if (needsSignature) {
             // TV-Links sind verschlüsselt: die Bibliothek entschlüsselt sie mit dem Player-Skript,
             // dafür muss die passende Skript-Version mitgeschickt werden.
+            FastJs.ensureReady();
             String videoId = body.optString("videoId", "");
             int sts = org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
                     .getSignatureTimestamp(videoId);
