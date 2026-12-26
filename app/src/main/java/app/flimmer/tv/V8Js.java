@@ -27,12 +27,14 @@ final class V8Js implements JavaScriptInterpreter {
     private final Map<String, String> loaded = new HashMap<>();
     private WebView web;
     private final CountDownLatch pageReady = new CountDownLatch(1);
-    private volatile boolean broken;
+    /** Nach zwei Fehlern in Folge kurz Rhino nehmen, dann V8 wieder versuchen (nicht für immer langsam bleiben). */
+    private volatile int failures;
+    private volatile long brokenUntil;
     private int counter;
 
     @Override
     public String run(String code, String functionName, String... parameters) {
-        if (broken || Looper.myLooper() == Looper.getMainLooper()) {
+        if (System.currentTimeMillis() < brokenUntil || Looper.myLooper() == Looper.getMainLooper()) {
             long t0 = System.currentTimeMillis();
             String r = fallback.run(code, functionName, parameters);
             Diag.log("Rhino " + functionName + " " + (System.currentTimeMillis() - t0) + "ms");
@@ -48,7 +50,7 @@ final class V8Js implements JavaScriptInterpreter {
                     // würde das die Seite wechseln und alles Geladene löschen („leeres Ergebnis“).
                     // Mit with(fg) landen solche Zuweisungen in einem eigenen Objekt statt im Browser.
                     long t0 = System.currentTimeMillis();
-                    String fixed = fix(code, functionName);
+                    String fixed = PlayerJs.patch(code, functionName);
                     // Weg A: im echten Browser-Umfeld (wie auf youtube.com), nur der Seitenwechsel
                     // durch „location = …“ wird entfernt.
                     String a = "(function(){try{(function(){\n"
@@ -84,36 +86,23 @@ final class V8Js implements JavaScriptInterpreter {
             if (r == null || r.equals("null")) throw new IllegalStateException("leeres Ergebnis");
             String v = new JSONArray("[" + r + "]").getString(0);
             if (v.startsWith("FEHLER:")) throw new IllegalStateException(v);
+            failures = 0;
             return v;
         } catch (Exception e) {
             android.util.Log.w("MyTube", "V8 nicht nutzbar, nehme Rhino", e);
             String m = String.valueOf(e.getMessage());
             Diag.log("V8 Fehler: " + (m.length() > 90 ? m.substring(0, 90) : m));
-            broken = true;
+            if (++failures >= 2) {
+                failures = 0;
+                brokenUntil = System.currentTimeMillis() + 5 * 60_000L;
+            }
             return fallback.run(code, functionName, parameters);
         }
     }
 
-    /**
-     * Fehler in der Bibliothek (NewPipe Extractor 0.27.2) beheben: Der n-Parameter-Helfer ruft die
-     * Funktion als „name=function(){...};(...)“ auf – durch das Semikolon wird sie nie aufgerufen
-     * („url.set is not a function“). Klammern setzen, damit sie wirklich ausgeführt wird.
-     */
     private static String shortErr(String r) {
         if (r == null) return "null";
         return r.length() > 80 ? r.substring(0, 80) : r;
-    }
-
-    static String fix(String code, String functionName) {
-        if (!"deobfuscate_n_param".equals(functionName)) return code;
-        int k = code.lastIndexOf("function deobfuscate_n_param(n){");
-        if (k < 0) return code;
-        String tail = code.substring(k);
-        String bad = "};(\"https://www.youtube.com/\", \"s\", undefined)";
-        if (!tail.contains(bad)) return code;
-        tail = tail.replaceFirst("const url = ", "const url = (")
-                .replace(bad, "})(\"https://www.youtube.com/\", \"s\", undefined)");
-        return code.substring(0, k) + tail;
     }
 
     /** Führt JavaScript im unsichtbaren Browser aus und wartet auf das Ergebnis (als JSON). */
@@ -123,7 +112,12 @@ final class V8Js implements JavaScriptInterpreter {
         final CountDownLatch done = new CountDownLatch(1);
         main.post(() -> {
             if (web != null) return;
-            web = new WebView(App.get());
+            try {
+                web = new WebView(App.get());
+            } catch (Throwable t) { // kein Browser-Baustein auf dem Gerät
+                android.util.Log.w("MyTube", "WebView fehlt", t);
+                return;
+            }
             web.getSettings().setJavaScriptEnabled(true);
             web.getSettings().setBlockNetworkLoads(true);
             web.setWebViewClient(new android.webkit.WebViewClient() {
