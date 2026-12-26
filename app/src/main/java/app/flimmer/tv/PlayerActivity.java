@@ -67,37 +67,8 @@ public class PlayerActivity extends Activity {
     private LinearLayout btnChannel, btnSubscribe, btnLater, btnQuality, btnSpeed;
     private ImageView channelAvatar;
     private ProgressBar loading;
-    private TextView loadStatus;
     private volatile String lastLoadError = "";
     private long prepareAt;
-    private long loadStartAt;
-
-    /** Zeigt unter dem Ladekreis, woran gerade gearbeitet wird. */
-    private final Runnable statusTicker = new Runnable() {
-        @Override
-        public void run() {
-            if (destroyed) return;
-            boolean busy = loading.getVisibility() == View.VISIBLE && errorBox.getVisibility() != View.VISIBLE;
-            loadStatus.setVisibility(busy ? View.VISIBLE : View.GONE);
-            if (busy) {
-                String t;
-                if (prepareAt > 0) {
-                    long sec = (System.currentTimeMillis() - prepareAt) / 1000;
-                    t = "Video wird gepuffert … " + sec + " s"
-                            + (lastLoadError.isEmpty() ? "" : "\n" + lastLoadError);
-                } else {
-                    long sec = loadStartAt > 0 ? (System.currentTimeMillis() - loadStartAt) / 1000 : 0;
-                    t = BotGuard.status.isEmpty() ? "Video wird gesucht …" : BotGuard.status;
-                    if (t.startsWith("Video gefunden")) t += "\nVideo-Links werden entschlüsselt …";
-                    t += "  " + sec + " s";
-                }
-                String d = Diag.text();
-                if (!d.isEmpty()) t += "\n\n" + d;
-                loadStatus.setText(t);
-            }
-            handler.postDelayed(this, 500);
-        }
-    };
 
     /** Video-Infos kommen nicht innerhalb von 30 s: Grund anzeigen statt ewig zu laden. */
     private final Runnable infoTimeout = new Runnable() {
@@ -187,6 +158,10 @@ public class PlayerActivity extends Activity {
         player = new ExoPlayer.Builder(this)
                 .setSeekBackIncrementMs(10_000)
                 .setSeekForwardIncrementMs(10_000)
+                // Schon nach 1 s Vorrat starten statt nach 2,5 s
+                .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(30_000, 50_000, 1_000, 2_500)
+                        .build())
                 .build();
         player.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -252,7 +227,6 @@ public class PlayerActivity extends Activity {
         });
         playerView.setPlayer(player);
         handler.post(ticker);
-        handler.post(statusTicker);
 
         handleIntent(getIntent());
     }
@@ -351,12 +325,7 @@ public class PlayerActivity extends Activity {
 
         loading = new ProgressBar(this);
         loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-        root.addView(loading, new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.CENTER));
-        loadStatus = Ui.text(this, 15, 0xFFCCCCCC, Ui.regular(this));
-        loadStatus.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams lsp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-        lsp.topMargin = Ui.dp(this, 70);
-        root.addView(loadStatus, lsp);
+        root.addView(loading, new FrameLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48), Gravity.CENTER));
 
         // Fehleranzeige
         errorBox = new LinearLayout(this);
@@ -424,7 +393,6 @@ public class PlayerActivity extends Activity {
         errorBox.setVisibility(View.GONE);
         loading.setVisibility(View.VISIBLE);
         prepareAt = 0;
-        loadStartAt = System.currentTimeMillis();
         BotGuard.status = "";
         Diag.reset();
         handler.removeCallbacks(infoTimeout);
@@ -531,7 +499,6 @@ public class PlayerActivity extends Activity {
         loading.setVisibility(View.VISIBLE);
         errorBox.setVisibility(View.GONE);
         prepareAt = 0;
-        loadStartAt = System.currentTimeMillis();
         BotGuard.status = "";
         Diag.reset();
         handler.removeCallbacks(infoTimeout);
@@ -599,7 +566,6 @@ public class PlayerActivity extends Activity {
         handler.removeCallbacks(watchdog);
         handler.removeCallbacks(infoTimeout);
         prepareAt = 0;
-        loadStartAt = 0;
         loading.setVisibility(View.GONE);
         errorText.setTextSize(text.length() > 260 ? 12.5f : 17f);
         errorText.setText(text);
